@@ -16,6 +16,7 @@
   var $ = U.$, $$ = U.$$, esc = U.esc;
 
   var KEY = "oxford.readers.account.v1", BACKUP = "oxford.readers.backup.v1";
+  var VERSION = 3;                // same number as ?v= in index.html
   var LIMIT = 700000;             // must match firestore.rules
   var user = null, status = "off", linked = false, applying = false;
   var pushTimer, retryTimer, running = null, again = false, lastTyped = 0, mode = "in";
@@ -34,7 +35,7 @@
     if (loading) return loading;
     loading = new Promise(function (done, fail) {
       var s = document.createElement("script");
-      s.src = "js/vendor/firebase.js";
+      s.src = "js/vendor/firebase.js?v=" + VERSION;
       s.onload = function () {
         try {
           window.OXFB.init(window.OX_FIREBASE, window.OX_EMULATOR);

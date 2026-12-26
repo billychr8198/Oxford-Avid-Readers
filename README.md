@@ -118,6 +118,9 @@ To publish on GitHub Pages:
    and the `/ (root)` folder.
 3. Your site appears at `https://<user>.github.io/<repo>/`.
 
+When you change a script or the stylesheet, raise every `?v=` number in `index.html` (and
+`VERSION` in `js/account.js`), so readers get the new files at once.
+
 All paths are relative, so it works in a subdirectory. `.nojekyll` is included so GitHub
 serves every file untouched.
 
