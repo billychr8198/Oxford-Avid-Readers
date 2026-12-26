@@ -74,11 +74,20 @@
   };
 
   var DEFAULT_PREFS = {
-    theme: "night",
+    theme: "day",          // day | night | auto (follow the device)
     motion: "full",
+    textSize: "standard",  // standard | large
+    ceremonies: true,      // full-screen unlock moments; off = a quiet note
     revealLocked: false,   // show names of alumni you haven't unlocked yet
     confirmDelete: true
   };
+
+  var DEFAULT_GOALS = { dailyPages: 20, booksPerYear: 13 };
+
+  /* Saves made before the redesign all carry theme:"night", because it was
+     the only default. They are moved to the new daylight look once; the
+     reader can switch back in one click and that choice then sticks. */
+  var LOOK = 2;
 
   /* ---------------------------------------------------------- indicators
      A reader's pages buy "standing". Each page closes 0.25% of the gap
@@ -200,7 +209,8 @@
   function freshState() {
     var seed = (Math.random() * 4294967296) >>> 0;
     return {
-      v: 1,
+      v: 2,
+      look: LOOK,
       seed: seed,
       reader: "",
       matriculated: new Date().toISOString(),
@@ -208,6 +218,8 @@
       nextBookId: 1,
       rules: Object.assign({}, DEFAULT_RULES),
       prefs: Object.assign({}, DEFAULT_PREFS),
+      goals: Object.assign({}, DEFAULT_GOALS),
+      history: { days: {}, undated: {} },
       queues: buildQueues(seed),
       granted: { alumni: [], videos: [], colleges: [] },
       log: [],
@@ -225,20 +237,99 @@
 
   var state = null;
 
+  /* Every save, old or imported, passes through here, so the views can
+     trust the shape: ids are numbers, ticks are booleans, and grants only
+     point at entries that exist. */
+  function whole(v, lo, hi, fallback) {
+    var n = Math.round(Number(v));
+    return isFinite(n) ? clamp(n, lo, hi) : fallback;
+  }
+
+  function adopt(s) {
+    if (!s || typeof s !== "object" || !Array.isArray(s.books)) throw new Error("not a register");
+    var kinds = { alumni: window.ALUMNI, videos: window.VIDEOS, colleges: window.COLLEGES };
+
+    s.seed = (Number(s.seed) || 1) >>> 0;
+    s.reader = String(s.reader || "").slice(0, 60);
+    if (isNaN(new Date(s.matriculated).getTime())) s.matriculated = new Date().toISOString();
+
+    var rules = {};
+    Object.keys(DEFAULT_RULES).forEach(function (k) {
+      var v = Number((s.rules || {})[k]);
+      rules[k] = isFinite(v) && v >= 0 ? v : DEFAULT_RULES[k];
+    });
+    rules.chaptersPerVideo = Math.max(1, rules.chaptersPerVideo);
+    rules.collegesPerBook = Math.max(1, rules.collegesPerBook);
+    rules.booksToWin = whole(rules.booksToWin, 1, 100, 13);
+    s.rules = rules;
+
+    s.prefs = Object.assign({}, DEFAULT_PREFS, s.prefs || {});
+    if (s.look !== LOOK) { s.prefs.theme = "day"; s.look = LOOK; }
+    var goals = s.goals || {};
+    s.goals = {
+      dailyPages: whole(goals.dailyPages, 1, 2000, DEFAULT_GOALS.dailyPages),
+      booksPerYear: whole(goals.booksPerYear, 1, 500, DEFAULT_GOALS.booksPerYear)
+    };
+
+    var top = 0, seen = {};
+    s.books = s.books.filter(function (b) { return b && typeof b === "object"; }).map(function (b) {
+      var id = whole(b.id, 1, 1e9, 0);
+      if (!id || seen[id]) id = 0;
+      if (id) { seen[id] = true; top = Math.max(top, id); }
+      var chapters = (Array.isArray(b.chapters) ? b.chapters : []).slice(0, 500).map(Boolean);
+      if (!chapters.length) chapters = [false];
+      var total = whole(b.totalPages, 1, 20000, 1);
+      return {
+        id: id,
+        title: String(b.title || "Untitled").slice(0, 140),
+        author: String(b.author || "").slice(0, 100),
+        totalPages: total,
+        totalChapters: chapters.length,
+        pagesRead: whole(b.pagesRead, 0, total, 0),
+        chapters: chapters,
+        review: String(b.review || "").slice(0, 4000),
+        rating: whole(b.rating, 0, 5, 0),
+        archived: !!b.archived,
+        started: b.started || null,
+        finished: b.finished || null
+      };
+    });
+    s.books.forEach(function (b) { if (!b.id) b.id = ++top; });
+    s.nextBookId = Math.max(whole(s.nextBookId, 1, 1e9, 1), top + 1);
+
+    var granted = s.granted || {}, queues = s.queues || {}, fresh = buildQueues(s.seed);
+    s.granted = {}; s.queues = {};
+    Object.keys(kinds).forEach(function (k) {
+      var used = {}, valid = {};
+      kinds[k].forEach(function (x) { valid[x.id] = true; });
+      function take(list) {
+        return (Array.isArray(list) ? list : []).filter(function (id) {
+          if (!valid[id] || used[id]) return false;
+          used[id] = true; return true;
+        });
+      }
+      s.granted[k] = take(granted[k]);
+      s.queues[k] = take(queues[k]).concat(take(fresh[k]));
+    });
+    s.log = (Array.isArray(s.log) ? s.log : []).filter(function (e) {
+      return e && kinds[e.kind] && s.granted[e.kind].indexOf(e.ref) > -1;
+    }).map(function (e) {
+      return { kind: e.kind, ref: e.ref, seq: whole(e.seq, 0, 1e6, 0), at: Number(e.at) || 0,
+               book: e.book ? String(e.book).slice(0, 140) : null };
+    });
+
+    window.OXHISTORY.adopt(s);
+    s.v = 2;
+    return s;
+  }
+
   function load() {
     var raw = store.read();
     if (raw) {
       try {
-        var s = JSON.parse(raw);
-        s.rules = Object.assign({}, DEFAULT_RULES, s.rules || {});
-        s.prefs = Object.assign({}, DEFAULT_PREFS, s.prefs || {});
-        s.granted = Object.assign({ alumni: [], videos: [], colleges: [] }, s.granted || {});
-        s.log = s.log || [];
-        s.books = s.books || [];
-        if (!s.queues) s.queues = buildQueues(s.seed || 1);
-        state = s;
+        state = adopt(JSON.parse(raw));
         return state;
-      } catch (e) { /* corrupt save — start clean rather than trap the reader */ }
+      } catch (e) { /* corrupt save: start clean rather than trap the reader */ }
     }
     state = freshState();
     return state;
@@ -312,7 +403,7 @@
       author: fields.author || "",
       totalPages: Math.max(1, fields.totalPages | 0),
       totalChapters: Math.max(1, fields.totalChapters | 0),
-      pagesRead: 0,
+      pagesRead: clamp(fields.pagesRead | 0, 0, Math.max(1, fields.totalPages | 0)),
       chapters: [],
       review: "",
       rating: 0,
@@ -320,8 +411,10 @@
       started: new Date().toISOString(),
       finished: null
     };
-    for (var i = 0; i < b.totalChapters; i++) b.chapters.push(false);
+    for (var i = 0; i < b.totalChapters; i++) b.chapters.push(i < (fields.chaptersDone | 0));
     state.books.unshift(b);
+    // whatever was read before the book was added has no date, so say so
+    window.OXHISTORY.settle(state, b, null);
     save();
     return b;
   }
@@ -333,6 +426,7 @@
 
   function removeBook(id) {
     state.books = state.books.filter(function (b) { return b.id !== id; });
+    window.OXHISTORY.forget(state, id);
     var fresh = sync();
     save();
     return fresh;
@@ -348,11 +442,14 @@
   }
 
   window.OX = {
+    KEY: KEY,
     store: store,
     rng: rng,
     shuffle: shuffle,
     DEFAULT_RULES: DEFAULT_RULES,
     DEFAULT_PREFS: DEFAULT_PREFS,
+    DEFAULT_GOALS: DEFAULT_GOALS,
+    adopt: adopt,
     INDICATORS: INDICATORS,
     MATURITY: MATURITY,
     evaluate: evaluate,

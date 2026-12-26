@@ -1,11 +1,14 @@
 # The Reader's Register
 
 A personal reading tracker where reading builds a university. Log the pages and
-chapters of every book you finish, and watch the University of Oxford climb from a
-struggling institution to first in the world.
+chapters of every book, watch your shelf fill, and see the University of Oxford climb
+from a struggling institution to first in the world.
 
 Everything runs in the browser. No build step, no server, no account, no tracking.
 Your register is saved in your own browser's local storage and never leaves your device.
+
+> An unofficial fan project by Billy Christopher. Not affiliated with or endorsed by
+> the University of Oxford. The University's name and logo belong to the University.
 
 ---
 
@@ -17,8 +20,8 @@ Your register is saved in your own browser's local storage and never leaves your
 | Finish chapter 151 and beyond | One Oxford Union lecture opens for every 3 further chapters |
 | Read past 390 chapters | Every extra chapter adds **+3%** to all seven indicators |
 | Read a page | The seven indicators advance by **0.25%** of their remaining gap |
-| Archive a book | **3 colleges** open on the plan of Oxford |
-| Archive 13 books | Oxford is declared the best university in the world |
+| Finish a book | **3 colleges** open on the plan of Oxford |
+| Finish 13 books | Oxford is declared the best university in the world |
 
 The numbers interlock exactly: **150 alumni** (one per chapter) → **80 lectures ×
 3 chapters = 240** more → **390** chapters total, after which surplus chapters pay a
@@ -61,31 +64,33 @@ cleanly releases exactly what it granted. Nothing drifts or double-counts.
 
 ## Tabs
 
-- **Register** — the masthead, your tallies, what the next chapter buys, the seven
-  indicators, and a feed of recent unlocks.
-- **Reading** — add books, log pages, tick chapters, write reviews, rate, archive.
-- **Library** — the archive of everything you have finished.
-- **Alumni** — all 150, locked until admitted, each with its full written entry.
-- **Colleges** — an interactive plan of Oxford. Drag to pan, scroll or pinch to zoom,
-  tap a college for its write-up and photograph.
-- **Lectures** — 80 Oxford Union talks, embedded through `youtube-nocookie.com` and
-  loaded only when you press play.
-- **Settings** — every rule above is editable and applies immediately.
+- **Home**: your shelf (each spine colours in as you read it), the book to carry on
+  with, today's goal and streak, what unlocks next, and the seven indicators.
+- **Reading**: add books, including ones you are partway through, say what page you are
+  on, mark chapters, keep notes, rate, and finish.
+- **Progress**: two views.
+  - *Tracker*: today, this week, your streak and your yearly goal; a six-month reading
+    calendar; the pace and likely finish date of each open book; the road to first place.
+  - *Reports*: any week, month, year or all time, with a chart, a comparison with the
+    period before, a breakdown by book, and what it unlocked. Print it, save it as a
+    PDF, or download the data as CSV.
+- **Library**: every finished book with your notes and rating.
+- **Alumni**: all 150, with search and filters, each with a full written entry.
+- **Colleges**: an interactive plan of Oxford. Drag to pan, scroll or pinch to zoom.
+- **Lectures**: 80 talks, embedded through `youtube-nocookie.com` and loaded only when
+  you press play.
+- **Settings**: goals, daylight or lamplight, text size, movement, every rule above, and
+  export, import and erase.
 
----
+Every change to a book can be undone from the note that appears at the bottom of the screen.
 
-## Settings
+### How dates work
 
-All of these are live; changing one recomputes the register on the spot.
-
-- Reader name
-- Theme (Night / Day) and Motion (Full / Calm)
-- Show or hide the names of locked alumni
-- Confirm before removing a book
-- Advance per page, bonus per surplus chapter, alumni to admit, chapters per lecture,
-  colleges per archived book, books to finish the game
-- Restore the brief's defaults
-- Export your register to JSON, import it back, or erase everything
+Each book's history always adds up to its own totals, so correcting a page count corrects
+the history too. Registers saved before the Progress tab existed keep everything they
+had. Chapters that introduced an alumnus already carried a date and appear on the right
+day; pages did not, so they are listed as "without a date", still count towards every
+total, and can be placed on a day by hand.
 
 ---
 
@@ -109,18 +114,22 @@ serves every file untouched.
 
 ```
 index.html              the shell
-styles.css              design system: Oxford blue, vellum, gilt, oxblood
+styles.css              the design: daylight and lamplight themes, print styles
+js/history.js           what was read on which day; streaks and pace
 js/core.js              storage, seeded RNG, unlock engine, indicator maths
 js/map.js               georeferenced plan of Oxford, collision-avoiding labels
-js/ui.js                views, rendering, events
+js/ui.js                views, dialogs, events, undo
+js/progress.js          the Progress tab: tracker, calendar, reports, chart
 data/alumni.js          150 entries parsed from the source markdown
 data/colleges.js        39 entries with real coordinates and founding years
 data/videos.js          80 Oxford Union lectures
-assets/oxford-mark.png  the full lockup, used in the rail
-assets/oxford-crest.png the crest and laurels: masthead, ceremony, favicon
-assets/oxford-plan.jpg  the georeferenced street plan
-assets/alumni/          149 portraits
-assets/colleges/        38 college photographs
+assets/University_of_Oxford.svg.webp   the logo in the navigation
+assets/oxford-crest.png the crest, cropped from that logo
+assets/icon.png         the browser tab and home screen icon
+assets/fonts/           Alegreya and Alegreya Sans (SIL Open Font License)
+assets/alumni/          portraits
+assets/colleges/        college photographs
+assets/oxford-plan.jpg  the base plan
 ```
 
 Data is served as plain `window.X = …` scripts rather than JSON so the page also works
@@ -139,20 +148,16 @@ from `file://`, where `fetch` would be blocked by CORS.
   [ODbL](https://www.openstreetmap.org/copyright). Colleges are positioned by real
   latitude and longitude, fitted to the plan through two control points.
 - Lectures are embedded from the Oxford Union's YouTube channel.
-- The crest and wordmark artwork is fan made by **Billy Christopher**. It ships as a
-  transparent PNG (the supplied file's black ground was cut out) and is always presented
-  on a dark plate, since it was drawn for a dark background and would otherwise lose the
-  white lettering on its ring against the vellum theme.
-- The University of Oxford name, crest and motto are the University's. This is an
-  unofficial fan project, not affiliated with or endorsed by the University.
+- The logo is the University of Oxford's. It is one flat blue, so on the dark theme it is
+  shown reversed in white. This is an unofficial fan project, not affiliated with or
+  endorsed by the University. Its use of the logo has not been licensed by the University.
 
 ## Typefaces
 
-Cormorant Garamond (display), Spectral (body), IBM Plex Mono (figures and labels),
-loaded from Google Fonts with system serif and monospace fallbacks.
+Alegreya for titles and prose, Alegreya Sans for controls and figures. Both are bundled in
+`assets/fonts`, so the page makes no font requests to other sites.
 
 ## Browser support
 
 Any current version of Chrome, Firefox, Safari or Edge, on desktop or mobile. If local
-storage is unavailable, the register still runs for the session and Settings says so —
-export before closing the tab.
+storage is unavailable, the register still runs for the session and Settings says so. Export before closing the tab.

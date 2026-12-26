@@ -1,24 +1,22 @@
 /* ============================================================
-   ui.js — views, rendering and interaction
+   ui.js: the shell, the views and every interaction.
+   The Progress tab lives in progress.js.
    ============================================================ */
 (function () {
   "use strict";
 
-  var S = function () { return window.OX.state; };
+  var OX = window.OX, H = window.OXHISTORY;
+  var S = function () { return OX.state; };
   var ALUMNI = window.ALUMNI, COLLEGES = window.COLLEGES, VIDEOS = window.VIDEOS;
 
-  var byId = {
-    alumni: index(ALUMNI), colleges: index(COLLEGES), videos: index(VIDEOS)
-  };
-  function index(list) {
-    var m = {}; list.forEach(function (x) { m[x.id] = x; }); return m;
-  }
+  var byId = { alumni: index(ALUMNI), colleges: index(COLLEGES), videos: index(VIDEOS) };
+  function index(list) { var m = {}; list.forEach(function (x) { m[x.id] = x; }); return m; }
 
   var route = "register";
-  var mapReady = false;
   var recentColleges = [];
   var ceremonyQueue = [];
-  var filters = { alumni: "all", lectures: "all", colleges: "all" };
+  var opener = null;
+  var filters = { alumni: "all", alumniShow: "all", alumniFind: "", lectures: "all", colleges: "all" };
 
   /* ---------------------------------------------------------- helpers */
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -29,24 +27,29 @@
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-
   function num(n) { return Number(n || 0).toLocaleString("en-GB"); }
+  function plural(n, one, many) { return num(n) + " " + (n === 1 ? one : many || one + "s"); }
+  function pct(a, b) { return b ? Math.min(100, Math.max(0, (a / b) * 100)) : 0; }
+  function meter(p, over, label) {
+    return '<div class="meter' + (over ? " meter--over" : "") + '" role="img" aria-label="' +
+      esc(label || Math.round(p) + " percent") + '"><i style="width:' + p.toFixed(2) + '%"></i></div>';
+  }
+  function longDate(d) { return new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }); }
+  function doneChapters(b) { return b.chapters.filter(Boolean).length; }
+  function openBooks() { return S().books.filter(function (b) { return !b.archived; }); }
 
-  /* Markdown-lite: the source files use paragraphs, **bold labels** and
-     *italic entries*, and nothing else. */
+  /* The source files use paragraphs, **bold labels** and *italic
+     entries*, and nothing else. */
   function md(text) {
-    return String(text || "")
-      .split(/\n{2,}/)
-      .map(function (block) {
-        var b = block.trim();
-        if (!b || /^-{3,}$/.test(b)) return "";
-        b = esc(b)
-          .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-          .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-          .replace(/\n/g, "<br>");
-        return "<p>" + b + "</p>";
-      })
-      .join("");
+    return String(text || "").split(/\n{2,}/).map(function (block) {
+      var b = block.trim();
+      if (!b || /^-{3,}$/.test(b)) return "";
+      b = esc(b)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+        .replace(/\n/g, "<br>");
+      return "<p>" + b + "</p>";
+    }).join("");
   }
 
   function initials(name) {
@@ -56,903 +59,778 @@
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
-  function hash(s) {
-    var h = 2166136261, i;
-    for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-    return h >>> 0;
+  /* Two entries have no picture, so they get a plain lettered plate. */
+  function letterPlate(name) {
+    return '<svg class="plate-svg" viewBox="0 0 120 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<rect width="120" height="150" fill="#1F4F3F"/>' +
+      '<text x="60" y="90" text-anchor="middle" font-family="Alegreya, Georgia, serif" font-size="46" fill="#F6E8C6">' +
+      esc(initials(name)) + '</text></svg>';
+  }
+  function portrait(a) {
+    return a.image ? '<img src="' + esc(a.image) + '" alt="" loading="lazy">' : letterPlate(a.name);
   }
 
-  /* The twenty medieval figures predate portraiture, so they get an
-     armorial plate instead of a photograph. */
-  function crestPlate(name, big) {
-    var h = hash(name);
-    var rot = (h % 4) * 45;
-    var size = big ? 132 : 92;
-    return '<svg viewBox="0 0 120 160" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
-      '<defs><pattern id="hx' + h + '" width="9" height="9" patternTransform="rotate(' + rot + ')" patternUnits="userSpaceOnUse">' +
-      '<line x1="0" y1="0" x2="0" y2="9" stroke="var(--accent)" stroke-width="1" opacity=".22"/></pattern></defs>' +
-      '<rect width="120" height="160" fill="var(--panel-3)"/>' +
-      '<rect width="120" height="160" fill="url(#hx' + h + ')"/>' +
-      '<circle cx="60" cy="72" r="34" fill="var(--panel)" stroke="var(--accent)" stroke-width="1.2"/>' +
-      '<circle cx="60" cy="72" r="29" fill="none" stroke="var(--accent)" stroke-width=".6" opacity=".6"/>' +
-      '<text x="60" y="82" text-anchor="middle" font-family="Cormorant Garamond, Garamond, serif" ' +
-      'font-size="26" fill="var(--accent)">' + esc(initials(name)) + '</text>' +
-      '<text x="60" y="128" text-anchor="middle" font-family="IBM Plex Mono, monospace" ' +
-      'font-size="6.5" letter-spacing="1.6" fill="var(--text-faint)">NO PORTRAIT</text>' +
-      '</svg>';
+  function icon(d) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
   }
+  var ICON = {
+    register: icon('<path d="M4 11 12 4l8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5z"/>'),
+    reading: icon('<path d="M12 6.5S9.5 4.5 4 4.5v13.5c5.5 0 8 2 8 2s2.5-2 8-2V4.5c-5.5 0-8 2-8 2z"/><path d="M12 6.5V20"/>'),
+    progress: icon('<path d="M4 20h16"/><path d="M6.5 16v-4M11.5 16V8M16.5 16V4.5"/>'),
+    library: icon('<rect x="3.5" y="4" width="4" height="16" rx="1"/><rect x="9.5" y="4" width="4" height="16" rx="1"/><path d="m16 5.5 3.8 14"/>'),
+    alumni: icon('<path d="M2 9l10-4.5L22 9l-10 4.5z"/><path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>'),
+    colleges: icon('<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'),
+    lectures: icon('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="m10.5 9.3 4.6 2.7-4.6 2.7z"/>'),
+    settings: icon('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+    more: icon('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>'),
+    lock: icon('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'),
+    play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    moon: icon('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
+    sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M18.4 5.6l-1.1 1.1M6.7 17.3l-1.1 1.1"/>'),
+    left: icon('<path d="m14.5 6-6 6 6 6"/>'),
+    right: icon('<path d="m9.5 6 6 6-6 6"/>')
+  };
 
-  function portrait(a, big) {
-    if (a.image) return '<img src="' + esc(a.image) + '" alt="' + esc(a.name) + '" loading="lazy">';
-    return crestPlate(a.name, big);
-  }
-
-  function lockIcon() {
-    return '<svg class="lockmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">' +
-      '<rect x="4" y="10" width="16" height="11" rx="1.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
-  }
-
-  function toast(msg) {
+  function toast(msg, undo) {
     var stack = $("#toasts");
+    while (stack.children.length > 1) stack.firstChild.remove();
     var t = document.createElement("div");
     t.className = "toast";
-    t.textContent = msg;
+    t.appendChild(document.createElement("span")).textContent = msg;
+    if (undo) {
+      $$("button", stack).forEach(function (b) { b.parentNode.remove(); });
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = "Undo";
+      b.addEventListener("click", function () { t.remove(); undo(); });
+      t.appendChild(b);
+    }
     stack.appendChild(t);
-    setTimeout(function () {
-      t.style.transition = "opacity .4s"; t.style.opacity = "0";
-      setTimeout(function () { t.remove(); }, 420);
-    }, 2300);
+    setTimeout(function () { t.remove(); }, undo ? 7000 : 3200);
   }
 
   function granted(kind, id) { return S().granted[kind].indexOf(id) > -1; }
 
   /* ---------------------------------------------------------- routing */
   var VIEWS = {
-    register: { label: "Register", count: null },
-    reading:  { label: "Reading",  count: function (t) { return t.booksActive; } },
-    library:  { label: "Library",  count: function (t) { return t.booksDone; } },
-    alumni:   { label: "Alumni",   count: function () { return S().granted.alumni.length + "/" + ALUMNI.length; } },
-    colleges: { label: "Colleges", count: function () { return S().granted.colleges.length + "/" + COLLEGES.length; } },
-    lectures: { label: "Lectures", count: function () { return S().granted.videos.length + "/" + VIDEOS.length; } },
-    settings: { label: "Settings", count: null }
+    register: { label: "Home" },
+    reading:  { label: "Reading",  count: function (t) { return t.booksActive || ""; } },
+    progress: { label: "Progress and reports", short: "Progress" },
+    library:  { label: "Library",  count: function (t) { return t.booksDone || ""; } },
+    alumni:   { label: "Alumni",   extra: true, count: function () { return S().granted.alumni.length + "/" + ALUMNI.length; } },
+    colleges: { label: "Colleges", extra: true, count: function () { return S().granted.colleges.length + "/" + COLLEGES.length; } },
+    lectures: { label: "Lectures", extra: true, count: function () { return S().granted.videos.length + "/" + VIDEOS.length; } },
+    settings: { label: "Settings", extra: true }
   };
+
+  function navItem(k, t) {
+    var v = VIEWS[k];
+    return '<button class="nav__item' + (v.extra ? " nav__item--extra" : "") + '" data-action="goto" data-to="' + k + '"' +
+      (route === k ? ' aria-current="page"' : "") + '>' + ICON[k] +
+      '<span>' + (v.short ? '<span class="long">' + v.short + '</span>' : v.label) + '</span>' +
+      '<span class="nav__count">' + (v.count ? v.count(t) : "") + '</span></button>';
+  }
+
+  function refreshNav(t, ev) {
+    var focus = document.activeElement && document.activeElement.closest("#nav [data-to]");
+    var to = focus && focus.dataset.to;
+    $("#nav").innerHTML = Object.keys(VIEWS).map(function (k) { return navItem(k, t); }).join("") +
+      '<button class="nav__item nav__item--more" data-action="more"' + (VIEWS[route].extra ? ' aria-current="page"' : "") +
+      '>' + ICON.more + '<span>More</span></button>';
+    if (to) { var again = $('#nav [data-to="' + to + '"]'); if (again) again.focus({ preventScroll: true }); }
+
+    $("#railStanding").textContent = (ev.composite * 100).toFixed(1) + "%";
+    $("#railBar").style.width = (ev.composite * 100).toFixed(1) + "%";
+    var night = document.documentElement.dataset.theme === "night";
+    $("#themeQuick").innerHTML = (night ? ICON.sun : ICON.moon) + (night ? "Switch to daylight" : "Switch to lamplight");
+  }
 
   function go(name) {
     if (!VIEWS[name]) name = "register";
     route = name;
-    $$(".nav__item").forEach(function (b) {
-      b.setAttribute("aria-current", b.dataset.route === name ? "page" : "false");
-    });
-    if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
-    render();
-    window.scrollTo({ top: 0, behavior: S().prefs.motion === "calm" ? "auto" : "smooth" });
+    if (location.hash.slice(1) !== name) history.pushState(null, "", "#" + name);
+    render(true);
+    window.scrollTo(0, 0);
   }
 
-  function refreshNav() {
-    var t = window.OX.totals();
-    $$(".nav__item").forEach(function (b) {
-      var v = VIEWS[b.dataset.route];
-      var slot = $(".nav__count", b);
-      if (!slot) return;
-      slot.textContent = v.count ? v.count(t) : "";
-    });
-    var ev = window.OX.evaluate(t.pages, t.chapters, S().rules);
-    var s = $("#railStanding");
-    if (s) s.innerHTML = "<span>World standing</span><b>" + (ev.composite * 100).toFixed(1) + "%</b>";
-    var bar = $("#railBar");
-    if (bar) bar.style.width = (ev.composite * 100).toFixed(1) + "%";
+  /* ---------------------------------------------------------- render
+     Views are rebuilt from state on every change. What the reader was in
+     the middle of (an open panel, a half-typed field, the focused
+     button) is carried across, so logging a page never loses their place. */
+  function focusKey(el) {
+    if (!el || !el.closest("#view")) return null;
+    if (el.id) return "#" + el.id;
+    if (!el.dataset.action) return null;
+    return "[data-action=\"" + el.dataset.action + "\"]" + ["id", "i", "delta", "k", "v", "f", "to"].map(function (k) {
+      return el.dataset[k] == null ? "" : "[data-" + k + "=\"" + CSS.escape(el.dataset[k]) + "\"]";
+    }).join("");
   }
 
-  /* ---------------------------------------------------------- render */
-  function render() {
-    var host = $("#view");
-    var t = window.OX.totals();
-    var ev = window.OX.evaluate(t.pages, t.chapters, S().rules);
-    var html = "";
-    if (route === "register") html = viewRegister(t, ev);
-    else if (route === "reading") html = viewReading(t);
-    else if (route === "library") html = viewLibrary(t);
-    else if (route === "alumni") html = viewAlumni();
-    else if (route === "colleges") html = viewColleges();
-    else if (route === "lectures") html = viewLectures(t);
-    else if (route === "settings") html = viewSettings(t, ev);
-    host.innerHTML = html;
-    refreshNav();
+  function render(fresh) {
+    var host = $("#view"), t = OX.totals(), ev = OX.evaluate(t.pages, t.chapters, S().rules);
+    var keep = {}, drafts = {}, key = null, scroll = {};
+    if (!fresh) {
+      key = focusKey(document.activeElement);
+      $$("details[data-keep]", host).forEach(function (d) { keep[d.dataset.keep] = d.open; });
+      $$("[data-draft]", host).forEach(function (i) { drafts[i.id] = i.value; });
+      $$("[data-scroll]", host).forEach(function (s) { scroll[s.dataset.scroll] = [s.scrollLeft, s.scrollTop]; });
+    }
 
-    if (route === "register") animateIndicators();
+    host.innerHTML = {
+      register: viewHome, reading: viewReading, library: viewLibrary, alumni: viewAlumni,
+      colleges: viewColleges, lectures: viewLectures, settings: viewSettings,
+      progress: window.OXPROGRESS.view
+    }[route](t, ev);
+
+    $$("details[data-keep]", host).forEach(function (d) { if (d.dataset.keep in keep) d.open = keep[d.dataset.keep]; });
+    $$("[data-draft]", host).forEach(function (i) { if (i.id in drafts) i.value = drafts[i.id]; });
+    refreshNav(t, ev);
     if (route === "colleges") mountMap();
-    document.title = VIEWS[route].label + " — The Reader's Register";
+    if (route === "progress") window.OXPROGRESS.mount();
+    $$("[data-scroll]", host).forEach(function (s) {
+      var at = scroll[s.dataset.scroll];
+      if (at) { s.scrollLeft = at[0]; s.scrollTop = at[1]; } else if (s.dataset.scroll === "heat") s.scrollLeft = s.scrollWidth;
+    });
+    if (key) { var el = $(key, host); if (el) el.focus({ preventScroll: true }); }
+    document.title = VIEWS[route].label + " | The Reader's Register";
   }
 
   /* ============================================================
-     REGISTER
+     THE SHELF
      ============================================================ */
-  function viewRegister(t, ev) {
-    var r = S().rules;
-    var won = t.booksDone >= r.booksToWin;
-    var name = S().reader ? esc(S().reader) : "";
-    var pips = "";
-    for (var i = 0; i < r.booksToWin; i++) {
-      pips += '<span class="terms__pip" data-on="' + (i < t.booksDone ? 1 : 0) + '"></span>';
-    }
+  var CLOTH = ["#17406F", "#2B6250", "#7C2A36", "#7A5B17", "#5A3E63", "#2F5F73"];
 
-    var h = "";
-
-    h += '<div class="masthead">' +
-      '<div class="masthead__top"><div>' +
-        '<p class="masthead__motto">Dominus Illuminatio Mea</p>' +
-        '<h1>' + (name ? name + "&rsquo;s Register" : "The Reader&rsquo;s Register") + '</h1>' +
-        '<p class="masthead__sub">Every page you read raises the University. Every chapter admits a name to Convocation. ' +
-        'Thirteen books and Oxford stands first in the world.</p>' +
-        (name ? "" : '<div class="stack" style="margin-top:16px">' +
-          '<input class="input" id="readerName" placeholder="Sign the register with your name" style="max-width:280px" autocomplete="name">' +
-          '<button class="btn btn--primary" data-action="sign">Sign in the register</button></div>') +
-      '</div>' +
-      '<div class="masthead__crest brandplate"><img src="assets/oxford-crest.png" alt="" width="320" height="287"></div></div>' +
-
-      '<div class="tally">' +
-        tallyItem(num(t.pages), "Pages read") +
-        tallyItem(num(t.chapters), "Chapters") +
-        tallyItem(t.booksDone + '<small>/' + r.booksToWin + '</small>', "Books archived") +
-        tallyItem(num(S().granted.alumni.length) + '<small>/' + ALUMNI.length + '</small>', "Alumni") +
-        tallyItem(num(S().granted.colleges.length) + '<small>/' + COLLEGES.length + '</small>', "Colleges") +
-        tallyItem(num(S().granted.videos.length) + '<small>/' + VIDEOS.length + '</small>', "Lectures") +
-      '</div>' +
-      '<div class="terms">' + pips + '</div>' +
-    '</div>';
-
-    if (won) h += victoryPanel(t, ev);
-
-    // what the next chapter buys you
-    h += '<div class="grid grid--2 section">' + nextUpPanel(t, ev) + quickLogPanel(t) + '</div>';
-
-    // indicators
-    h += '<div class="section"><div class="section-title"><h2>The seven indicators</h2>' +
-      '<small>' + (S().rules.pageBoost) + '% per page' +
-      (ev.bonus.pct > 0 ? ' &middot; +' + ev.bonus.pct + '% bonus' : '') + '</small></div>' +
-      '<p class="page-lede" style="margin-bottom:16px">Each page closes ' + r.pageBoost +
-      '% of the gap between a struggling institution and a world-leading one, so the early climb is quick and the last stretch is brutal. ' +
-      'The indicators move at different speeds because money, reputation and retrofitted stone move at different speeds.</p>' +
-      '<div class="panel">' + ev.rows.map(indicatorRow).join("") + '</div></div>';
-
-    h += feedPanel();
-    return h;
+  function spineSize(b) {
+    var w = Math.round(40 + Math.min(1, b.totalPages / 900) * 30);
+    var h = Math.round(180 + ((b.id * 37 + b.totalPages) % 48));
+    return "width:" + w + "px;height:" + h + "px;--cloth:" + CLOTH[(b.id - 1) % CLOTH.length] + ";";
+  }
+  function spine(b, cls) {
+    var at = b.archived ? 100 : pct(b.pagesRead, b.totalPages);
+    var name = b.title.split(/:\s/)[0];
+    if (name.length > 44) name = name.slice(0, 42).replace(/\s+\S*$/, "") + "\u2026";
+    var inner = (at > 0 && at < 100 ? '<span class="spine__mark"></span>' : "") + '<b' + (name.length > 19 ? ' class="long"' : "") + '><span>' + esc(name) + '</span></b>';
+    var style = 'style="' + spineSize(b) + "--at:" + at.toFixed(1) + '%"';
+    if (cls) return '<div class="spine ' + cls + '" ' + style + ' aria-hidden="true">' + inner + '</div>';
+    var state = b.archived ? "finished" : Math.round(at) + " percent read";
+    return '<button class="spine" data-action="openbook" data-id="' + b.id + '" ' + style +
+      ' title="' + esc(b.title) + ", " + state + '" aria-label="' + esc(b.title) + ", " + state + '">' + inner + '</button>';
   }
 
-  function tallyItem(n, k) {
-    return '<div class="tally__item"><div class="tally__n">' + n + '</div><div class="tally__k">' + k + '</div></div>';
-  }
-
-  function indicatorRow(row) {
-    return '<div class="ind">' +
-      '<div class="ind__head"><span class="ind__name">' + esc(row.label) + '</span>' +
-      '<span class="ind__val">' + row.display + '</span></div>' +
-      '<div class="ind__track"><div class="ind__fill' + (row.over ? " ind__fill--over" : "") +
-      '" data-fill="' + (row.fill * 100).toFixed(2) + '"></div></div>' +
-      '<div class="ind__foot"><span class="ind__note">' + esc(row.note) + '</span>' +
-      '<span>' + esc(row.sub) + (row.over ? ' <span class="ind__bonus">&#9650; bonus</span>' : '') + '</span></div>' +
-      '</div>';
-  }
-
-  function animateIndicators() {
-    requestAnimationFrame(function () {
-      $$(".ind__fill").forEach(function (f, i) {
-        var delay = S().prefs.motion === "calm" ? 0 : i * 70;
-        setTimeout(function () { f.style.width = f.dataset.fill + "%"; }, delay);
-      });
+  function shelf(t, withGaps) {
+    var done = S().books.filter(function (b) { return b.archived; }).sort(function (a, b) {
+      return new Date(a.finished || 0) - new Date(b.finished || 0);
     });
+    var books = withGaps ? done.concat(openBooks().reverse()) : done;
+    var gaps = "", missing = withGaps ? Math.max(0, S().rules.booksToWin - books.length) : 0;
+    for (var i = 0; i < Math.min(missing, 30); i++) gaps += '<span class="gap" style="height:' + (150 + (i * 53) % 46) + 'px"></span>';
+    return '<div class="shelf"><div class="shelf__books" data-scroll="shelf">' +
+      books.map(function (b) { return spine(b); }).join("") + gaps + '</div><div class="shelf__board"></div></div>';
   }
 
-  function nextUpPanel(t, ev) {
-    var r = S().rules, body;
-    var capAlumni = Math.min(r.alumniCap, ALUMNI.length);
-    if (t.chapters < capAlumni) {
-      var left = capAlumni - t.chapters;
-      body = '<p>Your next finished chapter admits <strong>alumnus no.' + (t.chapters + 1) +
-        ' of ' + capAlumni + '</strong> to Convocation — drawn at random from the ones you have not met.</p>' +
-        '<p class="ind__note">' + num(left) + ' chapters until the roll is complete. After that, chapters start opening lectures instead.</p>';
-    } else if (t.chapters < ev.bonus.ceiling) {
-      var into = t.chapters - capAlumni;
-      var need = r.chaptersPerVideo - (into % r.chaptersPerVideo);
-      body = '<p>Convocation is full. Chapters now open the Union&rsquo;s lecture reel: one for every ' +
-        r.chaptersPerVideo + '.</p><p><strong>' + need + ' more chapter' + (need === 1 ? "" : "s") +
-        '</strong> opens lecture ' + (S().granted.videos.length + 1) + ' of ' + VIDEOS.length + '.</p>' +
-        '<p class="ind__note">All ' + VIDEOS.length + ' are open at ' + num(ev.bonus.ceiling) + ' chapters.</p>';
-    } else {
-      body = '<p>Past ' + num(ev.bonus.ceiling) + ' chapters there is nothing left to unlock, so every further chapter is paid ' +
-        'straight into the University: <strong>+' + r.bonusPerChapter + '% to all seven indicators</strong>.</p>' +
-        '<p class="mono" style="color:var(--good)">' + num(ev.bonus.extra) + ' bonus chapters &middot; +' + ev.bonus.pct + '% applied</p>';
-    }
-    var pagesFull = window.OX.pagesForFullStanding(S().rules);
-    return '<div class="panel"><div class="section-title"><h2>What the next chapter buys</h2></div><hr class="rule">' +
-      body +
-      '<hr class="rule"><div class="ind__foot"><span class="ind__note">World standing</span>' +
-      '<span class="mono">' + (ev.composite * 100).toFixed(1) + '% &middot; ' + num(t.pages) + '/' + num(pagesFull) + ' pages</span></div></div>';
+  /* ============================================================
+     HOME
+     ============================================================ */
+  function viewHome(t, ev) {
+    var r = S().rules, hour = new Date().getHours();
+    var hello = hour < 5 ? "Still up" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+    var left = Math.max(0, r.booksToWin - t.booksDone);
+    var line = !S().books.length
+      ? "Add the book you are reading. Every page lifts the University, every chapter introduces someone who studied there, and " + r.booksToWin + " finished books make Oxford first in the world."
+      : "You have read " + plural(t.pages, "page") + " and " + plural(t.chapters, "chapter") + ". " +
+        (left ? "Finish " + plural(left, "more book", "more books") + " and Oxford is first in the world." : "Oxford is first in the world, and you put it there.");
+
+    var h = '<header class="pagehead"><h1>' + hello + (S().reader ? ", " + esc(S().reader) : "") + '</h1><p>' + line + '</p>' +
+      (S().reader ? "" : '<form class="row" data-form="sign" style="margin-top:16px"><label class="sr" for="readerName">Your name</label>' +
+        '<input class="input" id="readerName" data-draft placeholder="Your name" style="max-width:240px" autocomplete="given-name" maxlength="60">' +
+        '<button class="btn">Sign the register</button></form>') + '</header>';
+
+    h += shelf(t, true) + '<div class="shelf__note"><span>' +
+      (t.booksDone ? plural(t.booksDone, "book") + " finished" : "No books finished yet") +
+      (t.booksActive ? ", " + num(t.booksActive) + " open" : "") + '</span>' +
+      (t.booksActive ? '<span>Each spine colours in as you read it.</span>' : "") + '</div>';
+
+    if (t.booksDone >= r.booksToWin) h += victoryPanel(t, ev);
+
+    h += '<div class="home__top">' + nowPanel() + todayPanel() + '</div>' + unlockPanel(t, ev);
+
+    h += '<section class="section"><div class="section__head"><div><h2>How the University is doing</h2>' +
+      '<p>Each page closes ' + r.pageBoost + '% of the gap to world-class, so the climb starts fast and finishes slowly.' +
+      (ev.bonus.pct > 0 ? ' Your extra chapters add a further ' + ev.bonus.pct + '%.' : '') + '</p></div></div>' +
+      '<div class="inds">' + ev.rows.map(function (row) {
+        return '<div class="ind"><div class="ind__head"><span class="ind__name">' + esc(row.label) + '</span>' +
+          '<span class="ind__val">' + row.display + '</span></div>' +
+          meter(row.fill * 100, row.over, row.label + ", " + Math.round(row.fill * 100) + " percent of the way") +
+          '<div class="spread"><p>' + esc(row.note) + '</p><p class="num">' + esc(row.sub) + '</p></div></div>';
+      }).join("") + '</div></section>';
+
+    return h + feedPanel();
   }
 
-  function quickLogPanel(t) {
-    var open = S().books.filter(function (b) { return !b.archived; });
+  function pageForm(b) {
+    return '<div class="pageline"><label for="pg' + b.id + '">I&rsquo;m on page</label>' +
+      '<input class="input input--num" id="pg' + b.id + '" type="number" min="0" max="' + b.totalPages + '" value="' + b.pagesRead +
+      '" data-action="setpages" data-id="' + b.id + '" inputmode="numeric">' +
+      '<span class="quiet">of ' + num(b.totalPages) + '</span><span class="row">' +
+      [5, 10, 25].map(function (n) {
+        return '<button class="btn btn--sm" data-action="pages" data-id="' + b.id + '" data-delta="' + n + '"' + (b.pagesRead >= b.totalPages ? " disabled" : "") + '>+' + n + '</button>';
+      }).join("") + '</span></div>';
+  }
+
+  function chapterButton(b) {
+    var next = b.chapters.indexOf(false);
+    if (next < 0) return '<button class="btn btn--primary" data-action="archive" data-id="' + b.id + '">Finish this book</button>';
+    return '<button class="btn btn--primary" data-action="nextchapter" data-id="' + b.id + '">Finish chapter ' + (next + 1) + '</button>';
+  }
+
+  function bookStatus(b) {
+    return '<div class="spread quiet num"><span>' + num(b.pagesRead) + ' of ' + num(b.totalPages) + ' pages</span><span>' +
+      doneChapters(b) + ' of ' + plural(b.totalChapters, "chapter") + '</span></div>';
+  }
+
+  function nowPanel() {
+    var open = openBooks();
     if (!open.length) {
-      return '<div class="panel"><div class="section-title"><h2>Nothing on the desk</h2></div><hr class="rule">' +
-        '<p>The register is open and empty. Add the book you are reading now and log the first chapter.</p>' +
-        '<button class="btn btn--primary" data-action="goto" data-to="reading">Add a book</button></div>';
+      return '<section class="sheet"><h2>What are you reading?</h2><p class="quiet">Add a book with its page and chapter counts. You can start partway through.</p>' +
+        '<button class="btn btn--primary" data-action="addfirst">Add a book</button></section>';
     }
-    var b = open[0];
-    var doneCh = b.chapters.filter(Boolean).length;
-    return '<div class="panel"><div class="section-title"><h2>On the desk</h2><small>' +
-      (open.length > 1 ? open.length + " books open" : "1 book open") + '</small></div><hr class="rule">' +
-      '<h3 style="font-size:24px">' + esc(b.title) + '</h3>' +
-      (b.author ? '<p class="book__author">' + esc(b.author) + '</p>' : '') +
-      '<div class="pagebar" style="margin-top:14px"><div class="pagebar__track">' +
-      '<div class="pagebar__fill" style="width:' + Math.min(100, (b.pagesRead / b.totalPages) * 100).toFixed(1) + '%"></div>' +
-      '<div class="pagebar__label">' + num(b.pagesRead) + ' / ' + num(b.totalPages) + ' pages &middot; ' +
-      doneCh + '/' + b.totalChapters + ' chapters</div></div></div>' +
-      '<div class="stack">' +
-      '<button class="btn" data-action="pages" data-id="' + b.id + '" data-delta="10">+10 pages</button>' +
-      '<button class="btn" data-action="pages" data-id="' + b.id + '" data-delta="25">+25 pages</button>' +
-      '<button class="btn btn--primary" data-action="nextchapter" data-id="' + b.id + '">Finish next chapter</button>' +
-      '<button class="btn btn--ghost" data-action="goto" data-to="reading">Open</button>' +
-      '</div></div>';
+    // the book touched most recently is the one to carry on with
+    var last = {}, days = S().history.days;
+    Object.keys(days).forEach(function (k) { Object.keys(days[k]).forEach(function (id) { if (!last[id] || k > last[id]) last[id] = k; }); });
+    var b = open.slice().sort(function (x, y) { return (last[y.id] || "").localeCompare(last[x.id] || ""); })[0];
+    return '<section class="sheet now">' + spine(b, "now__spine") + '<div class="now__body"><h2>' + esc(b.title) + '</h2>' +
+      (b.author ? '<p class="byline">' + esc(b.author) + '</p>' : '') +
+      meter(pct(b.pagesRead, b.totalPages), false, Math.round(pct(b.pagesRead, b.totalPages)) + " percent read") + bookStatus(b) + pageForm(b) +
+      '<label class="sr" for="jot">Notes on ' + esc(b.title) + '</label><textarea class="textarea now__jot" id="jot" data-action="review" data-id="' + b.id +
+      '" maxlength="4000" placeholder="Jot a thought or a line worth keeping">' + esc(b.review) + '</textarea>' +
+      '<div class="row">' + chapterButton(b) +
+      '<button class="btn btn--plain" data-action="openbook" data-id="' + b.id + '">Open book</button>' +
+      (open.length > 1 ? '<button class="btn btn--plain" data-action="goto" data-to="reading">All ' + open.length + ' open books</button>' : "") +
+      '</div></div></section>';
+  }
+
+  function ring(value, goal) {
+    var c = 2 * Math.PI * 62, p = Math.min(1, value / goal);
+    return '<div class="ring"><svg viewBox="0 0 148 148" aria-hidden="true"><circle class="a" cx="74" cy="74" r="62"/>' +
+      (p ? '<circle class="b" cx="74" cy="74" r="62" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - p)).toFixed(1) + '"/>' : "") +
+      '</svg><div><strong>' + num(value) + '</strong><span class="quiet">of ' + num(goal) + ' pages</span></div></div>';
+  }
+
+  function weekDots() {
+    var now = H.today(), dow = (H.dateOf(now).getDay() + 6) % 7, goal = S().goals.dailyPages, out = "";
+    ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach(function (name, i) {
+      var k = H.shift(now, i - dow), d = H.day(S(), k), full = d.pages >= goal, some = d.pages || d.chapters;
+      out += '<li class="' + (full ? "full" : some ? "some" : "") + (i === dow ? " now-day" : "") + (i > dow ? " future" : "") + '">' +
+        name + '<i aria-hidden="true">' + (full ? "&#10003;" : "") + '</i><span class="sr">' +
+        (i > dow ? "" : full ? "goal met" : some ? "read a little" : "nothing logged") + '</span></li>';
+    });
+    return '<ul class="week">' + out + '</ul>';
+  }
+
+  function streakLine() {
+    var s = H.streaks(S());
+    if (!s.current) return "Log a page today to start a streak.";
+    if (!s.today) return "You are on a " + s.current + "-day streak. Read today to keep it.";
+    return s.current === 1 ? "First day of a new streak." : s.current + " days in a row" + (s.current === s.best && s.best > 2 ? ", your best yet." : ".");
+  }
+
+  function todayPanel() {
+    return '<section class="sheet today"><h2>Today</h2>' + ring(H.day(S(), H.today()).pages, S().goals.dailyPages) + weekDots() +
+      '<p style="text-align:center">' + streakLine() + '</p>' +
+      '<button class="btn" data-action="goto" data-to="progress">See your progress</button></section>';
+  }
+
+  function unlockPanel(t, ev) {
+    var r = S().rules, cap = Math.min(r.alumniCap, ALUMNI.length), g = S().granted;
+    var into = Math.max(0, t.chapters - r.alumniCap), need = r.chaptersPerVideo - (into % r.chaptersPerVideo);
+    var alumni = t.chapters < cap ? "Your next chapter introduces someone new." : "You have met everyone on the roll.";
+    var colleges = g.colleges.length < COLLEGES.length ? "Your next finished book opens " + plural(Math.min(r.collegesPerBook, COLLEGES.length - g.colleges.length), "college") + "." : "Every college is open.";
+    var lectures = t.chapters < r.alumniCap ? "These start after " + num(r.alumniCap) + " chapters."
+      : g.videos.length < VIDEOS.length ? plural(need, "more chapter") + " opens the next one."
+      : "All open. Each further chapter adds " + r.bonusPerChapter + "% to the University.";
+    function cell(to, name, have, all, text) {
+      return '<button data-action="goto" data-to="' + to + '"><span class="spread"><strong>' + name + '</strong><span class="quiet num">' +
+        num(have) + ' of ' + num(all) + '</span></span>' + meter(pct(have, all), false, have + " of " + all) + '<p>' + text + '</p></button>';
+    }
+    return '<div class="trio">' + cell("alumni", "Alumni met", g.alumni.length, ALUMNI.length, alumni) +
+      cell("colleges", "Colleges open", g.colleges.length, COLLEGES.length, colleges) +
+      cell("lectures", "Lectures open", g.videos.length, VIDEOS.length, lectures) + '</div>';
+  }
+
+  function thumb(kind, x) {
+    if (kind === "videos") return '<span class="thumb thumb--wide">' + ICON.lectures + '</span>';
+    return '<span class="thumb' + (kind === "colleges" ? " thumb--wide" : "") + '">' + portrait(x) + '</span>';
   }
 
   function feedPanel() {
-    var log = S().log.slice(-12).reverse();
+    var log = S().log.slice(-8).reverse();
     if (!log.length) return "";
-    var rows = log.map(function (e) {
-      var label, kind;
-      if (e.kind === "alumni") { label = byId.alumni[e.ref].name; kind = "Convocation"; }
-      else if (e.kind === "videos") { label = byId.videos[e.ref].title; kind = "Union lecture"; }
-      else { label = byId.colleges[e.ref].name; kind = "College"; }
-      return '<div class="feed__row"><span class="feed__seq">' + e.seq + '</span>' +
-        '<span class="feed__what"><b>' + esc(label) + '</b>' +
-        (e.book ? ' <span class="ind__note">&mdash; ' + esc(e.book) + '</span>' : '') + '</span>' +
-        '<span class="feed__kind">' + kind + '</span></div>';
-    }).join("");
-    return '<div class="section"><div class="section-title"><h2>Lately unlocked</h2>' +
-      '<small>Most recent first</small></div><div class="panel">' + rows + '</div></div>';
+    var act = { alumni: "alumnus", videos: "lecture", colleges: "college" };
+    return '<section class="section"><div class="section__head"><h2>Recently unlocked</h2></div><ul class="feed">' + log.map(function (e) {
+      var x = byId[e.kind][e.ref];
+      return '<li><button data-action="' + act[e.kind] + '" data-id="' + e.ref + '">' + thumb(e.kind, x) +
+        '<span><b>' + esc(x.name || x.title) + '</b><small>' +
+        (e.book ? "While reading " + esc(e.book) : e.kind === "colleges" ? "College" : e.kind === "videos" ? "Lecture" : "Alumnus") +
+        '</small></span></button></li>';
+    }).join("") + '</ul></section>';
   }
 
   function victoryPanel(t, ev) {
-    return '<div class="panel section" style="border-color:var(--accent)">' +
-      '<div class="laurels" style="padding:32px 16px">' +
-      '<img src="assets/oxford-crest.png" alt="" width="150" height="134">' +
-      '<p class="eyebrow">Congregation has risen</p>' +
-      '<h2>Oxford is the best university in the world.</h2>' +
-      '<div class="rank">#1</div>' +
-      '<p style="max-width:52ch;margin:0 auto;color:var(--text-dim)">Thirteen books, ' + num(t.pages) +
-      ' pages and ' + num(t.chapters) + ' chapters. All ' + COLLEGES.length + ' colleges are open, ' +
-      'Convocation is full, and the endowment stands at ' + ev.rows[0].display + '.</p>' +
-      '<div class="stack" style="justify-content:center;margin-top:24px">' +
-      '<button class="btn" data-action="goto" data-to="library">Read the shelf back</button>' +
-      '<button class="btn btn--ghost" data-action="goto" data-to="settings">Start a new register</button>' +
-      '</div></div></div>';
+    return '<section class="victory"><img src="assets/oxford-crest.png" alt="" width="402" height="480"><div>' +
+      '<h2>Oxford is the best university in the world</h2><p>' + plural(t.booksDone, "book") + ', ' + plural(t.pages, "page") + ' and ' +
+      plural(t.chapters, "chapter") + '. The endowment stands at ' + ev.rows[0].display + '. Keep reading for as long as you like.</p></div></section>';
   }
 
   /* ============================================================
      READING
      ============================================================ */
-  function viewReading(t) {
-    var open = S().books.filter(function (b) { return !b.archived; });
-    var h = '<p class="eyebrow">Books in progress</p><h1 class="page-title">Reading</h1>' +
-      '<p class="page-lede">Log pages as you go and tick a chapter the moment you finish it. ' +
-      'Chapters are what admit alumni; pages are what fund the place.</p>';
+  function viewReading() {
+    var open = openBooks();
+    var h = '<header class="pagehead"><h1>Reading</h1><p>Say what page you have reached, and mark a chapter when you finish it. ' +
+      'Finishing a chapter also moves your page forward if you are behind.</p></header>';
 
-    h += '<div class="panel section"><div class="section-title"><h2>Add a book</h2></div><hr class="rule">' +
-      '<div class="row">' +
-      field("Title", '<input class="input" id="nbTitle" placeholder="The Name of the Rose" autocomplete="off">') +
-      field("Author", '<input class="input" id="nbAuthor" placeholder="Umberto Eco" autocomplete="off">') +
-      '</div><div class="row" style="margin-top:12px">' +
-      field("Pages", '<input class="input input--num" id="nbPages" type="number" min="1" max="20000" value="320" inputmode="numeric">') +
-      field("Chapters", '<input class="input input--num" id="nbChapters" type="number" min="1" max="500" value="24" inputmode="numeric">') +
-      '<button class="btn btn--primary" data-action="addbook">Add to the desk</button>' +
-      '</div><p class="field__hint">Chapter count decides how many alumni this book can admit. Both numbers can be changed later.</p></div>';
+    h += '<details class="adder" data-keep="adder"' + (open.length ? "" : " open") + '><summary class="btn btn--primary">Add a book</summary>' +
+      '<form class="sheet" data-form="addbook"><div class="formgrid">' +
+      field("nbTitle", "Title", '<input class="input" id="nbTitle" data-draft placeholder="The Name of the Rose" autocomplete="off" maxlength="140" required>', "c6") +
+      field("nbAuthor", "Author", '<input class="input" id="nbAuthor" data-draft placeholder="Umberto Eco" autocomplete="off" maxlength="100">', "c6") +
+      field("nbPages", "Pages", '<input class="input input--num" id="nbPages" data-draft type="number" min="1" max="20000" placeholder="320" inputmode="numeric" required>', "c3") +
+      field("nbChapters", "Chapters", '<input class="input input--num" id="nbChapters" data-draft type="number" min="1" max="500" placeholder="24" inputmode="numeric" required>', "c3") +
+      field("nbAt", "Already on page", '<input class="input input--num" id="nbAt" data-draft type="number" min="0" max="20000" placeholder="0" inputmode="numeric">', "c3") +
+      field("nbDone", "Chapters finished", '<input class="input input--num" id="nbDone" data-draft type="number" min="0" max="500" placeholder="0" inputmode="numeric">', "c3") +
+      '</div><p class="hint">Leave the last two empty if you are starting from the beginning. You can change everything later.</p>' +
+      '<button class="btn btn--primary" style="margin-top:16px">Add to my desk</button></form></details>';
 
-    if (!open.length) {
-      h += '<div class="empty"><h3>No books on the desk</h3>' +
-        '<p>Add the one you are reading now. Even a book you are halfway through counts — set the pages you have already read.</p></div>';
-    } else {
-      h += open.map(bookCard).join("");
-    }
-    return h;
+    if (!open.length) return h;
+    return h + '<div style="margin-top:24px">' + open.map(bookCard).join("") + '</div>';
   }
 
-  function field(label, control) {
-    return '<div class="field"><label class="field__label">' + label + '</label>' + control + '</div>';
+  function field(id, label, control, cls, hint) {
+    return '<div class="field ' + (cls || "") + '"><label for="' + id + '">' + label + '</label>' + control +
+      (hint ? '<p class="hint">' + hint + '</p>' : "") + '</div>';
   }
 
   function bookCard(b) {
-    var done = b.chapters.filter(Boolean).length;
-    var pagePct = Math.min(100, (b.pagesRead / b.totalPages) * 100);
+    var done = doneChapters(b), id = b.id;
     var complete = done === b.totalChapters && b.pagesRead >= b.totalPages;
-
-    var chips = "";
-    for (var i = 0; i < b.totalChapters; i++) {
-      chips += '<button class="chip" role="switch" aria-pressed="' + (b.chapters[i] ? "true" : "false") +
-        '" data-action="chapter" data-id="' + b.id + '" data-i="' + i + '" aria-label="Chapter ' + (i + 1) + '">' + (i + 1) + '</button>';
+    var p = H.pace(S(), b);
+    var chips = b.chapters.map(function (on, i) {
+      return '<button class="chip" aria-pressed="' + on + '" data-action="chapter" data-id="' + id + '" data-i="' + i +
+        '" aria-label="Chapter ' + (i + 1) + '">' + (i + 1) + '</button>';
+    }).join("");
+    function edit(f, label, type, cls, extra) {
+      return field("ed" + f + id, label, '<input class="input" id="ed' + f + id + '"' + (type === "number" ? ' type="number" min="1" inputmode="numeric"' : "") +
+        ' value="' + esc(b[f]) + '" data-action="edit" data-id="' + id + '" data-f="' + f + '"' + (extra || "") + '>', cls);
     }
 
-    return '<article class="book" data-book="' + b.id + '">' +
-      '<div class="book__head"><span class="book__spine"></span><div>' +
-      '<h3 class="book__title">' + esc(b.title) + '</h3>' +
-      (b.author ? '<p class="book__author">' + esc(b.author) + '</p>' : '') +
-      '</div><div class="book__meta">' + done + '/' + b.totalChapters + ' chapters<br>' +
-      num(b.pagesRead) + '/' + num(b.totalPages) + ' pages</div></div>' +
+    return '<article class="book" id="book' + id + '">' + spine(b, "book__spine") + '<div class="book__body">' +
+      '<h2>' + esc(b.title) + '</h2>' + (b.author ? '<p class="byline">' + esc(b.author) + '</p>' : '') +
+      meter(pct(b.pagesRead, b.totalPages), false, Math.round(pct(b.pagesRead, b.totalPages)) + " percent read") + bookStatus(b) +
+      (p && p.left ? '<p class="small" style="margin:6px 0 0">At ' + plural(Math.max(1, Math.round(p.perDay)), "page") + ' a day you will finish around ' +
+        H.dateOf(p.finish).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + '.</p>' : "") +
+      pageForm(b) + '<div class="row">' + chapterButton(b) + '</div>' +
+      (complete ? '<p class="ready">Every page and chapter is logged. Finish the book to put it in your library and open ' +
+        plural(S().rules.collegesPerBook, "college") + '.</p>' : '') +
 
-      '<div class="book__body">' +
-      '<div class="pagebar"><label class="field__label">Pages read</label>' +
-      '<div class="pagebar__track"><div class="pagebar__fill" style="width:' + pagePct.toFixed(1) + '%"></div>' +
-      '<div class="pagebar__label">' + pagePct.toFixed(0) + '%</div></div>' +
-      '<div class="stack" style="margin-top:10px">' +
-      '<input class="input input--num" type="number" min="0" max="' + b.totalPages + '" value="' + b.pagesRead +
-      '" data-action="setpages" data-id="' + b.id + '" style="max-width:110px" inputmode="numeric" aria-label="Pages read">' +
-      '<button class="btn btn--sm" data-action="pages" data-id="' + b.id + '" data-delta="1">+1</button>' +
-      '<button class="btn btn--sm" data-action="pages" data-id="' + b.id + '" data-delta="10">+10</button>' +
-      '<button class="btn btn--sm" data-action="pages" data-id="' + b.id + '" data-delta="25">+25</button>' +
-      '<button class="btn btn--sm" data-action="pages" data-id="' + b.id + '" data-delta="-10">&minus;10</button>' +
-      '<button class="btn btn--sm" data-action="allpages" data-id="' + b.id + '">All ' + num(b.totalPages) + '</button>' +
-      '</div></div>' +
+      '<details data-keep="ch' + id + '"' + (b.totalChapters <= 40 ? " open" : "") + '><summary>Chapters</summary><div class="chapters">' + chips + '</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn btn--sm" data-action="allchapters" data-id="' + id + '">Mark all finished</button>' +
+      '<button class="btn btn--sm" data-action="nochapters" data-id="' + id + '">Clear all</button></div></details>' +
 
-      '<label class="field__label">Chapters finished</label>' +
-      '<div class="stack" style="margin-bottom:10px">' +
-      '<button class="btn btn--sm btn--primary" data-action="nextchapter" data-id="' + b.id + '">Finish next chapter</button>' +
-      '<button class="btn btn--sm" data-action="allchapters" data-id="' + b.id + '">Tick all</button>' +
-      '<button class="btn btn--sm btn--ghost" data-action="noneChapters" data-id="' + b.id + '">Clear</button>' +
-      '</div>' +
-      '<div class="chapters">' + chips + '</div>' +
+      '<details data-keep="rv' + id + '"' + (b.review || b.rating ? " open" : "") + '><summary>Notes and rating</summary>' +
+      '<label class="sr" for="rv' + id + '">Notes on ' + esc(b.title) + '</label>' +
+      '<textarea class="textarea" id="rv' + id + '" data-action="review" data-id="' + id + '" maxlength="4000" placeholder="A line you want to keep, or what you made of it. Saved as you type.">' + esc(b.review) + '</textarea>' +
+      '<div class="row" style="margin-top:8px"><span>Your rating</span>' + starPicker(b) + '</div></details>' +
 
-      '<hr class="rule">' +
-      '<label class="field__label">Review</label>' +
-      '<textarea class="textarea" data-action="review" data-id="' + b.id +
-      '" placeholder="What did it do to you? Written here, kept in the Library.">' + esc(b.review) + '</textarea>' +
-      '<div class="stack" style="margin-top:12px;align-items:center">' +
-      '<span class="field__label" style="margin:0">Rating</span>' + starPicker(b) +
-      '</div>' +
+      '<details data-keep="ed' + id + '"><summary>Edit details</summary><div class="formgrid" style="margin-top:10px">' +
+      edit("title", "Title", "text", "c6", ' maxlength="140"') + edit("author", "Author", "text", "c6", ' maxlength="100"') +
+      edit("totalPages", "Pages", "number", "c3", ' max="20000"') + edit("totalChapters", "Chapters", "number", "c3", ' max="500"') +
+      '</div><p class="hint">Lowering the chapter count takes back the alumni those chapters introduced.</p></details>' +
 
-      '<hr class="rule">' +
-      '<details style="margin-bottom:14px"><summary class="field__label" style="cursor:pointer">Edit book details</summary>' +
-      '<div class="row" style="margin-top:12px">' +
-      field("Title", '<input class="input" value="' + esc(b.title) + '" data-action="edit" data-id="' + b.id + '" data-f="title">') +
-      field("Author", '<input class="input" value="' + esc(b.author) + '" data-action="edit" data-id="' + b.id + '" data-f="author">') +
-      '</div><div class="row" style="margin-top:10px">' +
-      field("Pages", '<input class="input input--num" type="number" min="1" value="' + b.totalPages + '" data-action="edit" data-id="' + b.id + '" data-f="totalPages">') +
-      field("Chapters", '<input class="input input--num" type="number" min="1" max="500" value="' + b.totalChapters + '" data-action="edit" data-id="' + b.id + '" data-f="totalChapters">') +
-      '</div><p class="field__hint">Reducing the chapter count releases the alumni those chapters admitted.</p></details>' +
-
-      '<div class="stack">' +
-      '<button class="btn ' + (complete ? "btn--primary" : "") + '" data-action="archive" data-id="' + b.id + '">' +
-      (complete ? "Archive &amp; open 3 colleges" : "Archive as finished") + '</button>' +
-      '<button class="btn btn--danger btn--sm" data-action="delbook" data-id="' + b.id + '">Remove</button>' +
-      '</div>' +
-      (complete ? '<p class="field__hint" style="color:var(--good)">Every page and chapter is logged. Archive it to open three more colleges.</p>' : '') +
+      '<div class="book__foot"><button class="btn btn--sm" data-action="archive" data-id="' + id + '">Finish and move to library</button>' +
+      '<button class="btn btn--sm btn--danger" data-action="delbook" data-id="' + id + '">Remove book</button></div>' +
       '</div></article>';
   }
 
   function starPicker(b) {
-    var out = '<span class="stars" data-stars="' + b.id + '">';
+    var out = '<span class="stars">';
     for (var i = 1; i <= 5; i++) {
-      out += '<button class="btn btn--ghost btn--sm" style="border:0;padding:1px 3px;font-size:17px;color:inherit" ' +
-        'data-action="rate" data-id="' + b.id + '" data-v="' + i + '" aria-label="' + i + ' out of 5">' +
-        (i <= b.rating ? "&#9733;" : '<i>&#9733;</i>') + '</button>';
+      out += '<button data-action="rate" data-id="' + b.id + '" data-v="' + i + '" aria-pressed="' + (i === b.rating) + '" aria-label="' + plural(i, "star") + '">' +
+        (i <= b.rating ? "&#9733;" : "<i>&#9733;</i>") + '</button>';
     }
     return out + '</span>';
+  }
+  function stars(n) {
+    var s = "";
+    for (var i = 1; i <= 5; i++) s += i <= n ? "&#9733;" : "<i>&#9733;</i>";
+    return '<span class="stars" role="img" aria-label="' + (n ? n + " out of 5" : "Not rated") + '">' + s + '</span>';
   }
 
   /* ============================================================
      LIBRARY
      ============================================================ */
   function viewLibrary(t) {
-    var shelf = S().books.filter(function (b) { return b.archived; });
-    var h = '<p class="eyebrow">' + t.booksDone + ' of ' + S().rules.booksToWin + ' archived</p>' +
-      '<h1 class="page-title">Library</h1>' +
-      '<p class="page-lede">Everything you have finished, with the review you wrote and what it opened.</p>';
-
-    if (!shelf.length) {
-      return h + '<div class="empty"><h3>The shelf is bare</h3>' +
-        '<p>Books arrive here when you archive them from Reading. Archiving is also what opens the next three colleges.</p>' +
+    var done = S().books.filter(function (b) { return b.archived; }).sort(function (a, b) {
+      return new Date(b.finished || 0) - new Date(a.finished || 0);
+    });
+    var pages = 0; done.forEach(function (b) { pages += b.pagesRead; });
+    var h = '<header class="pagehead"><h1>Library</h1><p>' + (done.length
+      ? plural(done.length, "finished book") + ", " + plural(pages, "page") + " between them."
+      : "Finished books live here, with your notes and rating.") + '</p></header>';
+    if (!done.length) {
+      return h + '<div class="empty"><h2>Your shelf is ready</h2><p>Finish a book in Reading and it takes its place here. ' +
+        'Each one also opens ' + plural(S().rules.collegesPerBook, "college") + ' on the map.</p>' +
         '<button class="btn btn--primary" data-action="goto" data-to="reading">Go to Reading</button></div>';
     }
-
-    var totalPages = 0, totalCh = 0;
-    shelf.forEach(function (b) { totalPages += b.pagesRead; totalCh += b.chapters.filter(Boolean).length; });
-
-    h += '<div class="panel section"><div class="tally" style="margin:0">' +
-      tallyItem(shelf.length, "Volumes") +
-      tallyItem(num(totalPages), "Pages") +
-      tallyItem(num(totalCh), "Chapters") +
-      tallyItem((shelf.reduce(function (s, b) { return s + b.rating; }, 0) / shelf.length).toFixed(1),
-                "Mean rating") +
-      '</div></div>';
-
-    h += shelf.map(function (b) {
-      var ch = b.chapters.filter(Boolean).length;
-      var stars = "";
-      for (var i = 1; i <= 5; i++) stars += i <= b.rating ? "&#9733;" : "<i>&#9733;</i>";
-      var when = b.finished ? new Date(b.finished).toLocaleDateString("en-GB",
-        { day: "numeric", month: "long", year: "numeric" }) : "";
-      return '<article class="tome">' +
-        '<div class="tome__spine"><span>' + esc(b.title) + '</span></div>' +
-        '<div><div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' +
-        '<div style="flex:1;min-width:200px"><h3 style="font-size:26px">' + esc(b.title) + '</h3>' +
-        (b.author ? '<p class="book__author">' + esc(b.author) + '</p>' : '') + '</div>' +
-        '<div class="stars">' + stars + '</div></div>' +
-        '<div class="tags" style="margin-top:10px">' +
-        '<span class="tag">' + num(b.pagesRead) + ' pages</span>' +
-        '<span class="tag">' + ch + ' chapters</span>' +
-        '<span class="tag tag--gilt">' + ch + ' unlocks</span>' +
-        (when ? '<span class="tag">' + when + '</span>' : '') + '</div>' +
-        (b.review ? '<div class="review">' + esc(b.review) + '</div>'
-                  : '<p class="field__hint" style="margin-top:12px">No review written.</p>') +
-        '<div class="stack" style="margin-top:12px">' +
-        '<button class="btn btn--sm" data-action="unarchive" data-id="' + b.id + '">Return to the desk</button>' +
-        '<button class="btn btn--sm btn--danger" data-action="delbook" data-id="' + b.id + '">Remove</button>' +
-        '</div></div></article>';
-    }).join("");
-    return h;
+    return h + shelf(t, false) + '<div class="tomes">' + done.map(function (b) {
+      return '<article class="tome" id="book' + b.id + '"><h2>' + esc(b.title) + '</h2>' +
+        (b.author ? '<p class="byline">' + esc(b.author) + '</p>' : '') + (b.rating ? stars(b.rating) : "") +
+        '<p class="tome__meta">' + plural(b.pagesRead, "page") + ', ' + plural(doneChapters(b), "chapter") +
+        (b.finished ? '. Finished ' + longDate(b.finished) + '.' : '.') + '</p>' +
+        (b.review ? '<blockquote>' + esc(b.review) + '</blockquote>' : '') +
+        '<div class="row"><button class="btn btn--sm" data-action="unarchive" data-id="' + b.id + '">' + (b.review ? "Reopen" : "Reopen to add notes") + '</button>' +
+        '<button class="btn btn--sm btn--danger" data-action="delbook" data-id="' + b.id + '">Remove</button></div></article>';
+    }).join("") + '</div>';
   }
 
   /* ============================================================
      ALUMNI
      ============================================================ */
-  function viewAlumni() {
-    var parts = ["all"];
-    ALUMNI.forEach(function (a) { if (parts.indexOf(a.part) < 0) parts.push(a.part); });
-    var openCount = S().granted.alumni.length;
-
-    var h = '<p class="eyebrow">' + openCount + ' of ' + ALUMNI.length + ' admitted</p>' +
-      '<h1 class="page-title">Convocation</h1>' +
-      '<p class="page-lede">One name for every chapter you finish, drawn at random from those you have not yet met. ' +
-      'No name repeats — not within a book, not across the whole shelf.</p>';
-
-    h += '<div class="stack section" style="align-items:center">' +
-      '<div class="seg">' + parts.map(function (p) {
-        return '<button data-action="filter" data-k="alumni" data-v="' + esc(p) + '" aria-pressed="' +
-          (filters.alumni === p ? "true" : "false") + '">' + (p === "all" ? "All" : esc(p.split(",")[0])) + '</button>';
-      }).join("") + '</div>' +
-      '<span class="ind__note">' + (S().prefs.revealLocked
-        ? "Names of locked entries are showing (Settings)."
-        : "Locked entries stay anonymous until admitted.") + '</span></div>';
-
-    var list = ALUMNI.filter(function (a) { return filters.alumni === "all" || a.part === filters.alumni; });
-    h += '<div class="cards">' + list.map(function (a) {
-      var open = granted("alumni", a.id);
-      if (!open) {
-        return '<div class="card card--locked"><div class="card__img">' +
-          '<span class="card__no">' + a.id + '</span>' + lockIcon() + '</div>' +
-          '<div class="card__cap"><div class="card__name">' +
-          (S().prefs.revealLocked ? esc(a.name) : "Not yet admitted") + '</div>' +
-          '<div class="card__sub">Locked</div></div></div>';
-      }
-      return '<button class="card" data-action="alumnus" data-id="' + a.id + '">' +
-        '<div class="card__img"><span class="card__no">' + a.id + '</span>' + portrait(a) + '</div>' +
-        '<div class="card__cap"><div class="card__name">' + esc(a.name) + '</div>' +
-        '<div class="card__sub">' + esc(a.part.split(",")[0]) + '</div></div></button>';
+  function seg(k, options) {
+    return '<div class="seg">' + options.map(function (o) {
+      return '<button data-action="filter" data-k="' + k + '" data-v="' + esc(o[0]) + '" aria-pressed="' + (filters[k] === o[0]) + '">' + esc(o[1]) + '</button>';
     }).join("") + '</div>';
-    return h;
+  }
+
+  function viewAlumni(t) {
+    var parts = [["all", "Everyone"]], seen = {};
+    ALUMNI.forEach(function (a) { if (!seen[a.part]) { seen[a.part] = 1; parts.push([a.part, a.part.split(",")[0]]); } });
+    var n = S().granted.alumni.length;
+    return '<header class="pagehead"><h1>Alumni</h1><p>' + (n ? "You have met " + num(n) + " of " + ALUMNI.length + ". " : "") +
+      'Each chapter you finish introduces one person who studied at Oxford, chosen at random and never repeated.</p></header>' +
+      '<div class="filters">' + seg("alumniShow", [["all", "All"], ["open", "Met"], ["locked", "Not yet"]]) + seg("alumni", parts) +
+      '<label class="sr" for="findAlumni">Find by name</label><input class="input" id="findAlumni" type="search" placeholder="Find by name" value="' + esc(filters.alumniFind) + '"></div>' +
+      '<div id="alumniGrid">' + alumniGrid() + '</div>';
+  }
+
+  function alumniGrid() {
+    var q = filters.alumniFind.trim().toLowerCase(), reveal = S().prefs.revealLocked;
+    var list = ALUMNI.filter(function (a) {
+      var open = granted("alumni", a.id);
+      if (filters.alumni !== "all" && a.part !== filters.alumni) return false;
+      if (filters.alumniShow === "open" && !open || filters.alumniShow === "locked" && open) return false;
+      return !q || ((open || reveal) && a.name.toLowerCase().indexOf(q) > -1);
+    }).sort(function (a, b) { return granted("alumni", b.id) - granted("alumni", a.id) || a.id - b.id; });
+    if (!list.length) {
+      return '<div class="empty"><h2>No one here</h2><p>' + (q ? "Nobody you have met matches that name." :
+        filters.alumniShow === "open" ? "Finish a chapter to meet the first." : "You have met everyone in this group.") + '</p></div>';
+    }
+    return '<div class="cards">' + list.map(function (a) {
+      if (!granted("alumni", a.id)) {
+        return '<div class="card card--locked"><span class="card__img">' + ICON.lock + '</span><span class="card__name">' +
+          (reveal ? esc(a.name) : "Not met yet") + '</span></div>';
+      }
+      return '<button class="card" data-action="alumnus" data-id="' + a.id + '"><span class="card__img">' + portrait(a) +
+        '</span><span class="card__name">' + esc(a.name) + '</span><span class="card__sub">' + esc(a.part.split(",")[0]) + '</span></button>';
+    }).join("") + '</div>';
   }
 
   function openAlumnus(id) {
     var a = byId.alumni[id];
     if (!a || !granted("alumni", id)) return;
-    var entry = null;
-    S().log.forEach(function (e) { if (e.kind === "alumni" && e.ref === id) entry = e; });
-    showModal(
-      '<div class="modal__body">' +
-      '<div class="plate"><div class="plate__pic">' + portrait(a, true) + '</div>' +
-      '<div><p class="eyebrow">No. ' + a.id + ' &middot; ' + esc(a.part) + '</p>' +
-      '<h2>' + esc(a.name) + '</h2>' +
-      (a.format ? '<p class="book__author">' + esc(a.format) + '</p>' : '') +
-      (entry && entry.book ? '<div class="tags" style="margin-top:12px"><span class="tag tag--gilt">Admitted while reading ' +
-        esc(entry.book) + '</span></div>' : '') +
-      '</div></div>' +
-      '<hr class="rule rule--double">' +
-      '<div class="prose">' + md(a.body) + '</div>' +
-      '</div>', true);
+    var entry = S().log.filter(function (e) { return e.kind === "alumni" && e.ref === id; })[0];
+    showModal('<div class="modal__body"><div class="plate"><div class="plate__pic">' + portrait(a) + '</div><div>' +
+      '<h2>' + esc(a.name) + '</h2><p class="byline">' + esc(a.part) + '</p>' +
+      (entry && entry.book ? '<p class="small" style="margin:8px 0 0">You met while reading ' + esc(entry.book) + '.</p>' : "") +
+      '</div></div><div class="prose">' + md(a.body) + '</div></div>');
   }
 
   /* ============================================================
-     COLLEGES + MAP
+     COLLEGES
      ============================================================ */
   function viewColleges() {
-    var open = S().granted.colleges.length;
-    var r = S().rules;
-    var booksLeft = Math.ceil((COLLEGES.length - open) / r.collegesPerBook);
-
-    var h = '<p class="eyebrow">' + open + ' of ' + COLLEGES.length + ' open</p>' +
-      '<h1 class="page-title">The colleges</h1>' +
-      '<p class="page-lede">Archive a book and three more colleges open, chosen at random. ' +
-      'Each sits at its real coordinates; drag to pan, scroll or pinch to zoom.' +
-      (booksLeft > 0 ? ' <strong>' + booksLeft + ' more book' + (booksLeft === 1 ? "" : "s") +
-        '</strong> opens the rest.' : ' All thirty-nine are open.') + '</p>';
-
-    h += '<div class="mapwrap">' +
-      '<div class="mapstage"><div class="maptools">' +
-      '<button class="btn" data-action="mapzoom" data-f="1.4" aria-label="Zoom in">+</button>' +
-      '<button class="btn" data-action="mapzoom" data-f="0.714" aria-label="Zoom out">&minus;</button>' +
-      '<button class="btn" data-action="mapreset" aria-label="Reset view">&#8634;</button>' +
-      '<button class="btn" data-action="mapnames" aria-label="Show or hide college names" ' +
-      'aria-pressed="true">Aa</button>' +
+    var open = S().granted.colleges.length, r = S().rules;
+    var left = Math.ceil((COLLEGES.length - open) / r.collegesPerBook);
+    return '<header class="pagehead"><h1>Colleges</h1><p>Each book you finish opens ' + plural(r.collegesPerBook, "college") + ' at its real place in the city. ' +
+      (left > 0 ? plural(left, "more book", "more books") + " will open them all." : "All of them are open.") + '</p></header>' +
+      '<div class="mapwrap"><div><div class="mapstage"><div class="maptools">' +
+      '<button class="btn btn--icon" data-action="mapzoom" data-f="1.4" aria-label="Zoom in">+</button>' +
+      '<button class="btn btn--icon" data-action="mapzoom" data-f="0.714" aria-label="Zoom out">&minus;</button>' +
+      '<button class="btn btn--icon" data-action="mapreset" aria-label="Show the whole city">&#8634;</button>' +
+      '<button class="btn btn--icon" data-action="mapnames" aria-label="College names" aria-pressed="' + window.OXMAP.showNames + '">Aa</button>' +
       '</div><div id="mapmount"></div></div>' +
-      '<div><div class="panel panel--quiet" style="margin-bottom:14px">' +
-      '<div class="seg" style="width:100%">' +
-      ['all', 'open', 'locked'].map(function (k) {
-        return '<button style="flex:1" data-action="filter" data-k="colleges" data-v="' + k + '" aria-pressed="' +
-          (filters.colleges === k ? "true" : "false") + '">' +
-          (k === "all" ? "All 39" : k === "open" ? "Open " + open : "Locked " + (COLLEGES.length - open)) + '</button>';
-      }).join("") + '</div></div>' +
-      '<div class="maplist">' + COLLEGES.map(function (c) {
-        var isOpen = granted("colleges", c.id);
-        if (filters.colleges === "open" && !isOpen) return "";
-        if (filters.colleges === "locked" && isOpen) return "";
-        return '<button class="maplist__item" data-locked="' + (isOpen ? 0 : 1) + '"' +
-          (isOpen ? ' data-action="college" data-id="' + c.id + '"' : ' disabled') + '>' +
-          '<span class="maplist__no">' + c.id + '</span>' +
-          '<span class="maplist__nm">' + (isOpen ? esc(c.name) : "Locked") +
-          (isOpen ? '<br><span class="ind__note" style="font-size:12.5px">' + esc(c.hook) + '</span>' : '') + '</span>' +
-          '<span class="maplist__yr">' + (isOpen ? c.founded : "&mdash;") + '</span></button>';
-      }).join("") + '</div>' +
-      '<p class="field__hint" style="margin-top:14px">Names thin out when they would collide &mdash; zoom in and they come back. ' +
-      'Base plan &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors. ' +
-      'The University&rsquo;s own searchable map is at <a href="https://maps.ox.ac.uk/" target="_blank" rel="noopener noreferrer">maps.ox.ac.uk</a>.</p>' +
-      '</div></div>';
+      '<p class="hint">Drag to move, scroll or pinch to zoom. Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors. ' +
+      'See also the <a href="https://maps.ox.ac.uk/" target="_blank" rel="noopener noreferrer">University&rsquo;s own map</a>.</p></div>' +
+      '<div>' + seg("colleges", [["all", "All " + COLLEGES.length], ["open", "Open " + open], ["locked", "Locked " + (COLLEGES.length - open)]]) +
+      '<div class="maplist" data-scroll="colleges">' + collegeList() + '</div></div></div>';
+  }
+
+  function collegeList() {
+    var open = COLLEGES.filter(function (c) { return granted("colleges", c.id); });
+    var locked = COLLEGES.length - open.length, h = "";
+    if (filters.colleges !== "locked") {
+      h += open.map(function (c) {
+        return '<button data-action="college" data-id="' + c.id + '"><b>' + esc(c.name) + '</b><small>Founded ' + esc(c.founded) + '. ' + esc(c.hook) + '</small></button>';
+      }).join("");
+      if (!open.length) h += '<p class="quiet" style="padding:12px 6px">Finish your first book to open the first colleges.</p>';
+    }
+    if (filters.colleges !== "open" && locked) h += '<p class="quiet" style="padding:12px 6px;border-top:1px solid var(--line)">' + plural(locked, "college") + ' still to open. They show as hollow rings on the map.</p>';
     return h;
   }
 
   function mountMap() {
-    var mount = $("#mapmount");
-    if (!mount) return;
-    window.OXMAP.build(mount, COLLEGES, function (id) { return granted("colleges", id); }, openCollege);
-    window.OXMAP.refresh(function (id) { return granted("colleges", id); }, recentColleges);
-    mapReady = true;
+    var isOpen = function (id) { return granted("colleges", id); };
+    window.OXMAP.build($("#mapmount"), COLLEGES, isOpen, openCollege);
+    window.OXMAP.refresh(isOpen, recentColleges);
   }
 
   function openCollege(id) {
     var c = byId.colleges[id];
-    if (!c || !granted("colleges", id)) {
-      toast("Archive a book to open more colleges");
-      return;
-    }
-    window.OXMAP.setSelected(id, function (x) { return granted("colleges", x); });
-    showModal(
-      '<div class="modal__hero">' + (c.image
-        ? '<img src="' + esc(c.image) + '" alt="' + esc(c.name) + '">'
-        : crestPlate(c.name, true)) + '</div>' +
-      '<div class="modal__body">' +
-      '<p class="eyebrow">College no. ' + c.id + ' &middot; founded ' + c.founded + '</p>' +
-      '<h2>' + esc(c.name) + '</h2>' +
-      '<p class="book__author">' + esc(c.hook) + '</p>' +
-      '<div class="tags" style="margin:14px 0">' +
-      '<span class="tag mono">' + c.lat.toFixed(4) + '&deg; N, ' + Math.abs(c.lng).toFixed(4) + '&deg; W</span>' +
-      '<a class="tag tag--gilt" href="https://maps.ox.ac.uk/" target="_blank" rel="noopener noreferrer">Official map</a>' +
-      '</div>' +
-      '<hr class="rule rule--double">' +
-      '<div class="prose">' + md(c.body) + '</div>' +
-      '<div class="stack"><button class="btn btn--sm" data-action="mapfocus" data-id="' + c.id + '">Centre the plan here</button></div>' +
-      '</div>', true);
+    if (!c || !granted("colleges", id)) { toast("Finish a book to open more colleges"); return; }
+    if (route === "colleges") window.OXMAP.setSelected(id, function (x) { return granted("colleges", x); });
+    showModal('<div class="modal__body"><h2>' + esc(c.name) + '</h2><p class="byline">Founded ' + esc(c.founded) + '. ' + esc(c.hook) + '</p>' +
+      '<div class="row" style="margin:16px 0 22px"><button class="btn btn--sm" data-action="mapfocus" data-id="' + c.id + '">Show on the map</button></div>' +
+      '<div class="prose">' + md(c.body) + '</div></div>', "modal--wide",
+      '<div class="modal__hero">' + (c.image ? '<img src="' + esc(c.image) + '" alt="' + esc(c.name) + '">' : letterPlate(c.name)) + '</div>');
   }
 
   /* ============================================================
      LECTURES
      ============================================================ */
   function viewLectures(t) {
-    var r = S().rules;
-    var open = S().granted.videos.length;
-    var cats = ["all"];
-    VIDEOS.forEach(function (v) { if (cats.indexOf(v.cat) < 0) cats.push(v.cat); });
-
-    var gate;
-    if (t.chapters < r.alumniCap) {
-      gate = 'The reel opens once Convocation is full. <strong>' + num(r.alumniCap - t.chapters) +
-        ' more chapters</strong> to go.';
-    } else if (open < VIDEOS.length) {
-      var into = t.chapters - r.alumniCap;
-      var need = r.chaptersPerVideo - (into % r.chaptersPerVideo);
-      gate = 'One lecture for every ' + r.chaptersPerVideo + ' chapters past ' + num(r.alumniCap) +
-        '. <strong>' + need + ' more chapter' + (need === 1 ? "" : "s") + '</strong> opens the next.';
-    } else {
-      gate = 'All ' + VIDEOS.length + ' lectures are open. Further chapters now pay into the indicators instead.';
-    }
-
-    var h = '<p class="eyebrow">' + open + ' of ' + VIDEOS.length + ' open</p>' +
-      '<h1 class="page-title">The Union reel</h1>' +
-      '<p class="page-lede">' + gate + ' Everything plays through youtube-nocookie, so nothing is tracked back to you.</p>';
-
-    h += '<div class="stack section"><div class="seg">' + cats.map(function (c) {
-      return '<button data-action="filter" data-k="lectures" data-v="' + esc(c) + '" aria-pressed="' +
-        (filters.lectures === c ? "true" : "false") + '">' + (c === "all" ? "All" : esc(c)) + '</button>';
-    }).join("") + '</div></div>';
-
-    var list = VIDEOS.filter(function (v) { return filters.lectures === "all" || v.cat === filters.lectures; });
-    h += '<div class="grid grid--3">' + list.map(function (v) {
-      if (!granted("videos", v.id)) {
-        return '<div class="lecture lecture--locked"><div class="lecture__frame">' + lockIcon() + '</div>' +
-          '<div class="lecture__cap"><div class="lecture__t">Not yet open</div>' +
-          '<div class="lecture__m"><span>Lecture ' + v.id + '</span></div></div></div>';
-      }
-      return '<div class="lecture" data-v="' + v.id + '"><div class="lecture__frame">' +
-        '<button class="lecture__poster" data-action="play" data-id="' + v.id + '" ' +
-        'style="background-image:url(https://i.ytimg.com/vi/' + v.yt + '/hqdefault.jpg)" ' +
-        'aria-label="Play ' + esc(v.title) + '"></button>' +
-        '<span class="lecture__play">&#9654;</span></div>' +
-        '<div class="lecture__cap"><div class="lecture__t">' + esc(v.title) + '</div>' +
-        '<div class="lecture__m"><span>' + esc(v.cat) + '</span><span>Oxford Union</span></div></div></div>';
-    }).join("") + '</div>';
-    return h;
+    var r = S().rules, open = S().granted.videos.length, cats = [["all", "All"]], seen = {};
+    VIDEOS.forEach(function (v) { if (!seen[v.cat]) { seen[v.cat] = 1; cats.push([v.cat, v.cat]); } });
+    var gate = t.chapters < r.alumniCap
+      ? "Lectures start once you have finished " + num(r.alumniCap) + " chapters. " + num(r.alumniCap - t.chapters) + " to go."
+      : open < VIDEOS.length ? "You have " + num(open) + " of " + VIDEOS.length + ". Every " + r.chaptersPerVideo + " chapters opens another."
+      : "All " + VIDEOS.length + " are open.";
+    var list = VIDEOS.filter(function (v) { return filters.lectures === "all" || v.cat === filters.lectures; })
+      .sort(function (a, b) { return granted("videos", b.id) - granted("videos", a.id) || a.id - b.id; });
+    return '<header class="pagehead"><h1>Lectures</h1><p>' + gate + ' Videos load only when you press play.</p></header>' +
+      '<div class="filters">' + seg("lectures", cats) + '</div><div class="lectures">' + list.map(function (v) {
+        if (!granted("videos", v.id)) return '<div class="lecture lecture--locked"><div class="lecture__frame">' + ICON.lock + '</div><h3>Not open yet</h3></div>';
+        return '<article class="lecture" data-v="' + v.id + '"><div class="lecture__frame"><button class="lecture__poster" data-action="play" data-id="' + v.id +
+          '" style="background-image:url(https://i.ytimg.com/vi/' + v.yt + '/hqdefault.jpg)" aria-label="Play ' + esc(v.title) + '"><span>' + ICON.play + '</span></button></div>' +
+          '<h3>' + esc(v.title) + '</h3><p class="small">' + esc(v.cat) + '</p></article>';
+      }).join("") + '</div>';
   }
 
   function play(id) {
-    var v = byId.videos[id];
-    var card = $('.lecture[data-v="' + id + '"] .lecture__frame');
-    if (!card || !v) return;
-    card.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + v.yt +
-      '?rel=0&autoplay=1" title="' + esc(v.title) +
+    var v = byId.videos[id], frame = $('.lecture[data-v="' + id + '"] .lecture__frame');
+    if (!frame || !v) return;
+    frame.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + v.yt + '?rel=0&autoplay=1" title="' + esc(v.title) +
       '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" ' +
-      'referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe>';
+      'referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>';
   }
 
   /* ============================================================
      SETTINGS
      ============================================================ */
-  function viewSettings(t, ev) {
-    var r = S().rules, p = S().prefs;
-    var pagesFull = window.OX.pagesForFullStanding(r);
-    var ceiling = r.alumniCap + r.chaptersPerVideo * VIDEOS.length;
+  function viewSettings(t) {
+    var r = S().rules, p = S().prefs, g = S().goals, ceiling = r.alumniCap + r.chaptersPerVideo * VIDEOS.length;
+    function choice(k, label, options, hint) {
+      return '<div class="field"><span class="label">' + label + '</span><div class="seg">' + options.map(function (o) {
+        return '<button data-action="pref" data-k="' + k + '" data-v="' + o[0] + '" aria-pressed="' + (p[k] === o[0]) + '">' + o[1] + '</button>';
+      }).join("") + '</div>' + (hint ? '<p class="hint">' + hint + '</p>' : "") + '</div>';
+    }
+    function toggle(k, label, hint) {
+      return '<label class="toggle"><input type="checkbox" id="pf' + k + '" data-action="pref" data-k="' + k + '"' + (p[k] ? " checked" : "") +
+        '><span class="toggle__track"></span><span>' + label + '<small>' + hint + '</small></span></label>';
+    }
+    function rule(k, label, min, max, step, hint) {
+      return field("ru" + k, label, '<input class="input input--num" id="ru' + k + '" type="number" min="' + min + '" max="' + max + '" step="' + step +
+        '" value="' + r[k] + '" data-action="rule" data-k="' + k + '" inputmode="decimal">', "c4", hint);
+    }
+    function goal(k, label, max, hint) {
+      return field("go" + k, label, '<input class="input input--num" id="go' + k + '" type="number" min="1" max="' + max + '" value="' + g[k] +
+        '" data-action="goal" data-k="' + k + '" inputmode="numeric">', "c4", hint);
+    }
 
-    var h = '<p class="eyebrow">Everything here is live</p><h1 class="page-title">Settings</h1>' +
-      '<p class="page-lede">The rules below are the ones from the brief. Change any of them and the register recalculates ' +
-      'immediately — unlocks are recomputed from your totals, so nothing is lost or double-counted.</p>';
+    return '<header class="pagehead"><h1>Settings</h1><p>Changes apply straight away.</p></header><div class="settings">' +
+      '<section class="sheet"><h2>You and your goals</h2><div class="formgrid">' +
+      field("setName", "Your name", '<input class="input" id="setName" value="' + esc(S().reader) + '" data-action="name" maxlength="60" autocomplete="given-name">', "c4") +
+      goal("dailyPages", "Pages a day", 2000, "Used for the daily ring and the reading calendar.") +
+      goal("booksPerYear", "Books a year", 500, "Shown on the Progress tab.") + '</div></section>' +
 
-    /* --- reader --- */
-    h += '<div class="panel section"><div class="section-title"><h2>Reader</h2></div><hr class="rule">' +
-      field("Name on the register", '<input class="input" id="setName" value="' + esc(S().reader) +
-        '" placeholder="Your name" style="max-width:340px">') +
-      '<button class="btn btn--sm" data-action="savename">Save name</button></div>';
+      '<section class="sheet"><h2>Comfort</h2><div class="choices"><div>' +
+      choice("theme", "Light", [["day", "Daylight"], ["night", "Lamplight"], ["auto", "Match device"]]) + '</div><div>' +
+      choice("textSize", "Text size", [["standard", "Standard"], ["large", "Large"]]) + '</div><div>' +
+      choice("motion", "Movement", [["full", "Normal"], ["calm", "None"]]) + '</div></div><div style="margin-top:14px">' +
+      toggle("ceremonies", "Celebrate each unlock", "Shows a portrait or college when you earn one. Turn off for a small note instead.") +
+      toggle("revealLocked", "Show the names of alumni you have not met", "Off keeps the draw a surprise.") +
+      toggle("confirmDelete", "Ask before removing a book", "Removing a book takes back what its chapters unlocked.") + '</div></section>' +
 
-    /* --- appearance --- */
-    h += '<div class="panel section"><div class="section-title"><h2>Appearance</h2></div><hr class="rule">' +
-      '<div class="row" style="align-items:flex-start">' +
-      '<div class="field"><label class="field__label">Theme</label><div class="seg">' +
-      '<button data-action="pref" data-k="theme" data-v="night" aria-pressed="' + (p.theme === "night") + '">Night</button>' +
-      '<button data-action="pref" data-k="theme" data-v="day" aria-pressed="' + (p.theme === "day") + '">Day</button>' +
-      '</div><p class="field__hint">Night binds the register in Oxford blue. Day prints it on vellum.</p></div>' +
-      '<div class="field"><label class="field__label">Motion</label><div class="seg">' +
-      '<button data-action="pref" data-k="motion" data-v="full" aria-pressed="' + (p.motion === "full") + '">Full</button>' +
-      '<button data-action="pref" data-k="motion" data-v="calm" aria-pressed="' + (p.motion === "calm") + '">Calm</button>' +
-      '</div><p class="field__hint">Calm removes the unlock ceremony animation and bar transitions.</p></div>' +
-      '</div><hr class="rule">' +
-      toggleRow("revealLocked", p.revealLocked, "Show names of locked alumni",
-        "Off by default so the draw stays a surprise.") +
-      toggleRow("confirmDelete", p.confirmDelete, "Ask before removing a book",
-        "Removing a book also releases whatever its chapters unlocked.") +
-      '</div>';
+      '<section class="sheet"><h2>Rules of the game</h2><p class="quiet">Unlocks are worked out from your totals, so changing a rule never loses your reading.</p><div class="formgrid">' +
+      rule("pageBoost", "Gain per page (%)", 0.01, 5, 0.01, "Full standing takes " + num(OX.pagesForFullStanding(r)) + " pages.") +
+      rule("booksToWin", "Books to reach first place", 1, 100, 1, "Finish this many and Oxford leads the world.") +
+      rule("collegesPerBook", "Colleges per book", 1, 10, 1, "There are " + COLLEGES.length + " colleges.") +
+      rule("alumniCap", "Alumni to meet", 1, ALUMNI.length, 1, "One per chapter, up to " + ALUMNI.length + ".") +
+      rule("chaptersPerVideo", "Chapters per lecture", 1, 20, 1, "Counts once every alumnus is met.") +
+      rule("bonusPerChapter", "Bonus per extra chapter (%)", 0, 25, 0.5, "For chapters past " + num(ceiling) + ".") +
+      '</div><button class="btn btn--sm" style="margin-top:18px" data-action="defaults">Restore the default rules</button></section>' +
 
-    /* --- rules --- */
-    h += '<div class="panel section"><div class="section-title"><h2>Rules of the register</h2>' +
-      '<small>Live</small></div><hr class="rule">' +
-      '<div class="grid grid--2">' +
-      ruleField("pageBoost", "Advance per page", r.pageBoost, 0.01, 5, 0.01,
-        "Share of the remaining gap that one page closes. At " + r.pageBoost + "%, full standing takes " +
-        num(pagesFull) + " pages.") +
-      ruleField("bonusPerChapter", "Bonus per surplus chapter", r.bonusPerChapter, 0, 25, 0.5,
-        "Added to every indicator for each chapter past " + num(ceiling) + ".") +
-      ruleField("alumniCap", "Alumni to admit", r.alumniCap, 1, ALUMNI.length, 1,
-        "One per chapter. The corpus holds " + ALUMNI.length + " names.") +
-      ruleField("chaptersPerVideo", "Chapters per lecture", r.chaptersPerVideo, 1, 20, 1,
-        "Applies only after Convocation is full. " + VIDEOS.length + " lectures available.") +
-      ruleField("collegesPerBook", "Colleges per archived book", r.collegesPerBook, 1, 10, 1,
-        COLLEGES.length + " colleges over " + r.booksToWin + " books needs " +
-        (COLLEGES.length / r.booksToWin).toFixed(2) + " per book.") +
-      ruleField("booksToWin", "Books to finish the game", r.booksToWin, 1, 100, 1,
-        "Archive this many and Oxford is declared first in the world.") +
-      '</div><hr class="rule">' +
-      '<div class="ind__foot" style="margin-bottom:14px"><span class="ind__note">Chapter ceiling</span>' +
-      '<span class="mono">' + num(r.alumniCap) + ' alumni + ' + num(r.chaptersPerVideo * VIDEOS.length) +
-      ' lecture chapters = ' + num(ceiling) + '</span></div>' +
-      '<button class="btn btn--sm" data-action="defaults">Restore the brief&rsquo;s defaults</button></div>';
+      '<section class="sheet"><h2>Your data</h2><p>' + (OX.store.persists
+        ? "Your register is saved in this browser only. Export a copy now and then, or to move to another device."
+        : "<strong>This browser is blocking storage</strong>, so your register lasts only until you close this tab. Export it first.") + '</p>' +
+      '<div class="row"><button class="btn" data-action="export">Export a copy</button>' +
+      '<label class="btn" tabindex="0" role="button" id="importLabel">Import a copy<input type="file" accept="application/json,.json" id="importFile" hidden></label>' +
+      '<button class="btn btn--danger" data-action="reset">Erase everything</button></div>' +
+      '<dl class="facts"><dt>Started</dt><dd>' + longDate(S().matriculated) + '</dd><dt>Logged</dt><dd>' + plural(t.pages, "page") + ", " +
+      plural(t.chapters, "chapter") + ", " + plural(t.booksDone, "finished book") + '</dd></dl></section>' +
 
-    /* --- data --- */
-    h += '<div class="panel section"><div class="section-title"><h2>Your data</h2></div><hr class="rule">' +
-      '<p>' + (window.OX.store.persists
-        ? "Saved in this browser only. Nothing leaves your device — there is no account and no server."
-        : "<strong>This browser is blocking local storage</strong>, so the register will only last as long as the tab. Export before you close it.") +
-      '</p>' +
-      '<div class="stack" style="margin-top:14px">' +
-      '<button class="btn" data-action="export">Export register (.json)</button>' +
-      '<label class="btn" style="cursor:pointer">Import register' +
-      '<input type="file" accept="application/json,.json" id="importFile" style="display:none"></label>' +
-      '<button class="btn btn--danger" data-action="reset">Erase and start again</button>' +
-      '</div>' +
-      '<hr class="rule">' +
-      '<div class="ind__foot"><span class="ind__note">Matriculated</span><span class="mono">' +
-      new Date(S().matriculated).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) +
-      '</span></div>' +
-      '<div class="ind__foot"><span class="ind__note">Draw seed</span><span class="mono">' +
-      S().seed.toString(16).toUpperCase() + '</span></div>' +
-      '<div class="ind__foot"><span class="ind__note">Logged</span><span class="mono">' +
-      num(t.pages) + ' pages &middot; ' + num(t.chapters) + ' chapters &middot; ' + t.booksDone + ' archived</span></div>' +
-      '</div>';
-
-    /* --- about --- */
-    h += '<div class="panel section"><div class="section-title"><h2>Where the writing comes from</h2></div><hr class="rule">' +
-      '<p>The 150 alumni entries and the 39 college write-ups are read straight out of the supplied markdown; ' +
-      'portraits and college photographs come from the same archive. Two entries have no picture &mdash; ' +
-      'Thomas Bradwardine and Green Templeton College &mdash; and are issued an armorial plate instead.</p>' +
-      '<hr class="rule">' +
-      '<div class="ind__foot"><span class="ind__note">Crest and wordmark</span>' +
-      '<span class="mono">Fan made by Billy Christopher</span></div>' +
-      '<div class="ind__foot"><span class="ind__note">Base plan</span>' +
-      '<span class="mono">&copy; OpenStreetMap contributors</span></div>' +
-      '<hr class="rule">' +
-      '<p class="field__hint">Lectures are embedded from the Oxford Union\u2019s YouTube channel through youtube-nocookie.com, ' +
-      'and only load once you press play. The plan of Oxford is OpenStreetMap data; each college is placed at its ' +
-      'true latitude and longitude. The University\u2019s own map is at maps.ox.ac.uk.</p></div>';
-
-    return h;
-  }
-
-  function toggleRow(key, on, label, hint) {
-    return '<label class="toggle" style="margin:12px 0">' +
-      '<input type="checkbox" data-action="pref" data-k="' + key + '"' + (on ? " checked" : "") + '>' +
-      '<span class="toggle__track"></span>' +
-      '<span class="toggle__text">' + label + '<small>' + hint + '</small></span></label>';
-  }
-
-  function ruleField(key, label, value, min, max, step, hint) {
-    return '<div class="field"><label class="field__label">' + label + '</label>' +
-      '<input class="input input--num" type="number" min="' + min + '" max="' + max + '" step="' + step +
-      '" value="' + value + '" data-action="rule" data-k="' + key + '" inputmode="decimal">' +
-      '<p class="field__hint">' + hint + '</p></div>';
+      '<section class="sheet"><h2>About</h2><p>An unofficial fan project by Billy Christopher. It is not affiliated with or endorsed by the University of Oxford. ' +
+      'The University&rsquo;s name and logo belong to the University.</p>' +
+      '<p class="quiet">Lectures play from YouTube in its privacy-enhanced player. Map data &copy; OpenStreetMap contributors.</p></section></div>';
   }
 
   /* ============================================================
-     MODAL + CEREMONY
+     DIALOGS
      ============================================================ */
-  function showModal(inner, wide) {
+  // hold the page still behind a dialog without the layout jumping sideways
+  function lock(on) {
+    var b = document.body.style;
+    if (on && b.overflow === "hidden") return;
+    b.paddingRight = on ? (window.innerWidth - document.documentElement.clientWidth) + "px" : "";
+    b.overflow = on ? "hidden" : "";
+  }
+
+  function showModal(inner, cls, hero) {
     var scrim = $("#scrim");
-    scrim.innerHTML = '<div class="modal' + (wide ? " modal--wide" : "") + '" role="dialog" aria-modal="true">' +
-      '<button class="modal__close" data-action="closemodal" aria-label="Close">&times;</button>' + inner + '</div>';
+    if (scrim.hidden) opener = focusKey(document.activeElement) || opener;
+    scrim.innerHTML = '<div class="modal ' + (cls || "") + '" role="dialog" aria-modal="true">' +
+      '<div class="modal__bar"><button class="modal__close" data-action="closemodal" aria-label="Close">&times;</button></div>' + (hero || "") + inner + '</div>';
     scrim.hidden = false;
-    document.body.style.overflow = "hidden";
-    var btn = $(".modal__close", scrim);
-    if (btn) btn.focus();
+    lock(true);
+    var h = $("h2", scrim);
+    if (h) { h.id = "dlgTitle"; $(".modal", scrim).setAttribute("aria-labelledby", "dlgTitle"); }
+    $(".modal__close", scrim).focus();
   }
-
   function closeModal() {
-    $("#scrim").hidden = true;
-    $("#scrim").innerHTML = "";
-    document.body.style.overflow = "";
+    $("#scrim").hidden = true; $("#scrim").innerHTML = "";
+    lock(false);
+    var el = opener && $(opener); opener = null;
+    if (el) el.focus({ preventScroll: true });
   }
 
-  function queueCeremony(entries) {
-    entries.forEach(function (e) { if (e.kind !== "colleges") ceremonyQueue.push(e); });
-    var colleges = entries.filter(function (e) { return e.kind === "colleges"; });
-    if (colleges.length) {
-      recentColleges = colleges.map(function (e) { return e.ref; });
-      ceremonyQueue.push({ kind: "collegeBatch", refs: recentColleges });
-    }
-    if (ceremonyQueue.length) nextCeremony();
+  var pending = null;
+  function ask(title, text, label, fn) {
+    pending = fn;
+    showModal('<div class="modal__body"><h2 style="font-size:1.5rem">' + esc(title) + '</h2><p class="quiet" style="margin:10px 0 20px">' + esc(text) +
+      '</p><div class="row"><button class="btn btn--primary" data-action="confirmed">' + esc(label) + '</button>' +
+      '<button class="btn" data-action="closemodal">Cancel</button></div></div>', "modal--small");
+  }
+
+  function trap(box, e) {
+    var f = $$("button, a[href], input, textarea, iframe", box).filter(function (x) { return x.offsetParent; });
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { f[f.length - 1].focus(); e.preventDefault(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { f[0].focus(); e.preventDefault(); }
+  }
+
+  /* ---------------------------------------------------------- unlock moments */
+  function announce(fresh) {
+    if (!fresh.length) return false;
+    var by = { alumni: [], videos: [], colleges: [] };
+    fresh.forEach(function (e) { by[e.kind].push(e.ref); });
+    if (by.colleges.length) recentColleges = by.colleges;
+    if (!S().prefs.ceremonies) return false;
+    // finishing a chapter shows one person; ticking twenty shows one group
+    Object.keys(by).forEach(function (kind) {
+      if (kind !== "colleges" && by[kind].length <= 2) by[kind].forEach(function (id) { ceremonyQueue.push({ kind: kind, refs: [id] }); });
+      else if (by[kind].length) ceremonyQueue.push({ kind: kind, refs: by[kind] });
+    });
+    nextCeremony();
+    return true;
+  }
+
+  function unlockedText(fresh) {
+    var a = fresh.filter(function (e) { return e.kind === "alumni"; });
+    if (a.length === 1) return " You met " + byId.alumni[a[0].ref].name + ".";
+    if (a.length) return " You met " + a.length + " alumni.";
+    return fresh.length ? " Something new is open." : "";
   }
 
   function nextCeremony() {
-    var cer = $("#ceremony");
-    if (!ceremonyQueue.length) {
-      cer.hidden = true; cer.innerHTML = "";
-      document.body.style.overflow = "";
+    var cer = $("#ceremony"), e = ceremonyQueue.shift();
+    if (!e) {
+      cer.hidden = true; cer.innerHTML = ""; lock(false);
+      var back = opener && $(opener); opener = null;
+      if (back) back.focus({ preventScroll: true });
       return;
     }
-    var e = ceremonyQueue.shift();
-    var more = ceremonyQueue.length;
-    var inner;
-
-    if (e.kind === "alumni") {
-      var a = byId.alumni[e.ref];
-      inner = '<div class="seal"><div class="wax">&#10022;</div>' +
-        '<p class="seal__kicker">Admitted to Convocation</p>' +
-        '<div class="seal__pic">' + portrait(a, true) + '</div>' +
-        '<h3>' + esc(a.name) + '</h3>' +
-        '<p class="seal__role">No. ' + a.id + ' &middot; ' + esc(a.part) + '</p>' +
-        '<div class="stack" style="justify-content:center">' +
-        '<button class="btn btn--primary" data-action="cernext">' + (more ? "Next" : "Back to the register") + '</button>' +
-        '<button class="btn btn--ghost" data-action="cerread" data-id="' + a.id + '">Read the entry</button></div>' +
-        (more ? '<p class="seal__queue">' + more + ' more waiting</p>' : "") + '</div>';
-
+    if (cer.hidden) opener = focusKey(document.activeElement);
+    var next = '<button class="btn btn--primary" data-action="cernext">' + (ceremonyQueue.length ? "Next" : "Keep reading") + '</button>';
+    var x = byId[e.kind] && byId[e.kind][(e.refs || [])[0]], h;
+    if (e.kind === "victory") {
+      h = '<div class="seal seal--wide"><img class="crest" src="assets/oxford-crest.png" alt=""><h2>Oxford is the best university in the world</h2>' +
+        '<p>' + e.text + ' Thank you for reading.</p><div class="row">' + next + '</div></div>';
+    } else if (e.kind === "alumni" && e.refs.length === 1) {
+      h = '<div class="seal"><h2>' + esc(x.name) + '</h2><p>joins the alumni you have met</p><div class="seal__pic">' + portrait(x) + '</div><div class="row">' + next +
+        '<button class="btn" data-action="cerread" data-id="' + x.id + '">Read their story</button></div></div>';
+    } else if (e.kind === "alumni") {
+      h = '<div class="seal seal--wide"><h2>You met ' + e.refs.length + ' alumni</h2><div class="seal__many">' + e.refs.map(function (id) {
+        return '<span title="' + esc(byId.alumni[id].name) + '">' + portrait(byId.alumni[id]) + '</span>';
+      }).join("") + '</div><div class="row">' + next + '<button class="btn" data-action="cergo" data-to="alumni">Meet them</button></div></div>';
     } else if (e.kind === "videos") {
-      var v = byId.videos[e.ref];
-      inner = '<div class="seal"><div class="wax">&#9654;</div>' +
-        '<p class="seal__kicker">Lecture released</p>' +
-        '<div class="seal__pic" style="width:100%;height:auto;aspect-ratio:16/9">' +
-        '<img src="https://i.ytimg.com/vi/' + v.yt + '/hqdefault.jpg" alt=""></div>' +
-        '<h3 style="font-size:23px">' + esc(v.title) + '</h3>' +
-        '<p class="seal__role">' + esc(v.cat) + ' &middot; Oxford Union</p>' +
-        '<div class="stack" style="justify-content:center">' +
-        '<button class="btn btn--primary" data-action="cernext">' + (more ? "Next" : "Close") + '</button>' +
-        '<button class="btn btn--ghost" data-action="cergo" data-to="lectures">Watch now</button></div>' +
-        (more ? '<p class="seal__queue">' + more + ' more waiting</p>' : "") + '</div>';
-
+      h = '<div class="seal"><h2>' + (e.refs.length === 1 ? "A new lecture is open" : e.refs.length + " new lectures are open") + '</h2><div class="seal__pic seal__pic--film">' +
+        '<img src="https://i.ytimg.com/vi/' + x.yt + '/hqdefault.jpg" alt=""></div><p>' + esc(x.title) + '</p><div class="row">' + next +
+        '<button class="btn" data-action="cergo" data-to="lectures">Watch it</button></div></div>';
     } else {
-      var names = e.refs.map(function (id) { return byId.colleges[id].name; });
-      inner = '<div class="seal"><div class="wax">&#9873;</div>' +
-        '<p class="seal__kicker">Book archived</p>' +
-        '<h3 style="margin-bottom:16px">' + e.refs.length + ' colleges open</h3>' +
-        '<div style="text-align:left;margin-bottom:20px">' + e.refs.map(function (id) {
-          var c = byId.colleges[id];
-          return '<div class="feed__row"><span class="feed__seq">' + c.id + '</span>' +
-            '<span class="feed__what"><b>' + esc(c.name) + '</b><br>' +
-            '<span class="ind__note">' + esc(c.hook) + '</span></span></div>';
-        }).join("") + '</div>' +
-        '<div class="stack" style="justify-content:center">' +
-        '<button class="btn btn--primary" data-action="cernext">' + (more ? "Next" : "Close") + '</button>' +
-        '<button class="btn btn--ghost" data-action="cergo" data-to="colleges">Open the plan</button></div></div>';
+      h = '<div class="seal"><h2>' + plural(e.refs.length, "college is", "colleges are") + ' open</h2><ul class="plain">' + e.refs.map(function (id) {
+        var c = byId.colleges[id];
+        return '<li><b>' + esc(c.name) + '</b><small>' + esc(c.hook) + '</small></li>';
+      }).join("") + '</ul><div class="row">' + next + '<button class="btn" data-action="cergo" data-to="colleges">See the map</button></div></div>';
     }
-
-    cer.innerHTML = inner;
-    cer.hidden = false;
-    document.body.style.overflow = "hidden";
-    var f = $(".btn--primary", cer);
-    if (f) f.focus();
+    cer.innerHTML = h; cer.hidden = false;
+    lock(true);
+    $(".btn--primary", cer).focus();
   }
 
-  function checkVictory() {
-    var t = window.OX.totals();
-    if (t.booksDone >= S().rules.booksToWin && !S().seenVictory) {
-      S().seenVictory = true;
-      window.OX.save();
-      setTimeout(function () {
-        var cer = $("#ceremony");
-        cer.innerHTML = '<div class="seal" style="max-width:520px;width:min(520px,92vw)">' +
-          '<div class="wax">&#9819;</div>' +
-          '<img src="assets/oxford-crest.png" alt="" width="104" style="margin:0 auto 16px;display:block">' +
-          '<p class="seal__kicker">Congregation has risen</p>' +
-          '<h3 style="font-size:34px;line-height:1.1">Oxford is the best university in the world.</h3>' +
-          '<div class="rank" style="font-size:64px;font-family:var(--f-display);color:var(--accent);margin:10px 0">#1</div>' +
-          '<p style="color:var(--text-dim);font-size:15px">' + S().rules.booksToWin + ' books. ' +
-          num(t.pages) + ' pages. ' + num(t.chapters) + ' chapters. Thank you for reading.</p>' +
-          '<div class="stack" style="justify-content:center;margin-top:20px">' +
-          '<button class="btn btn--primary" data-action="cernext">Take it in</button></div></div>';
-        cer.hidden = false;
-        document.body.style.overflow = "hidden";
-      }, 700);
-      return true;
-    }
-    return false;
-  }
+  function endCeremony() { ceremonyQueue.length = 0; nextCeremony(); }
 
   /* ============================================================
-     MUTATIONS
+     CHANGES
+     Every change takes a snapshot first, so one Undo puts back the
+     pages, the history and the unlocks together.
      ============================================================ */
-  function afterChange(context) {
-    var fresh = window.OX.sync(context);
-    window.OX.save();
+  function change(message, book, fn) {
+    var before = JSON.stringify(S());
+    fn();
+    if (book && OX.getBook(book.id)) H.settle(S(), book, H.today());
+    var fresh = OX.sync(book ? { bookTitle: book.title } : null);
+    if (JSON.stringify(S()) === before) return;
+    OX.save();
     render();
-    if (fresh.length) queueCeremony(fresh);
-    return fresh;
+    announce(fresh);
+    if (message) toast(message + (S().prefs.ceremonies ? "" : unlockedText(fresh)), function () {
+      OX.state = JSON.parse(before);
+      OX.save(); endCeremony(); applyPrefs(); render(); toast("Undone");
+    });
   }
 
   function setPages(book, v) {
-    book.pagesRead = Math.max(0, Math.min(book.totalPages, Math.round(v)));
-    window.OX.save();
-    render();
+    var to = Math.max(0, Math.min(book.totalPages, Math.round(v) || 0)), diff = to - book.pagesRead;
+    change(diff > 0 ? "Logged " + plural(diff, "page") + "." : "Now on page " + num(to) + ".", book, function () { book.pagesRead = to; });
   }
 
-  function toggleChapter(book, i) {
-    book.chapters[i] = !book.chapters[i];
-    afterChange({ bookTitle: book.title });
-  }
-
-  function nextChapter(book) {
-    var i = book.chapters.indexOf(false);
-    if (i < 0) { toast("Every chapter is ticked"); return; }
+  function finishChapter(book, i) {
     book.chapters[i] = true;
-    // reading a chapter implies reading its pages, if the reader is behind
-    var impliedPage = Math.round(((i + 1) / book.totalChapters) * book.totalPages);
-    if (impliedPage > book.pagesRead) book.pagesRead = Math.min(book.totalPages, impliedPage);
-    afterChange({ bookTitle: book.title });
+    // finishing a chapter means its pages were read, if the page count is behind
+    var implied = Math.round(((i + 1) / book.totalChapters) * book.totalPages);
+    if (implied > book.pagesRead) book.pagesRead = Math.min(book.totalPages, implied);
   }
 
   function archive(book) {
-    book.archived = true;
-    book.finished = new Date().toISOString();
-    afterChange({ bookTitle: book.title });
-    if (!checkVictory()) toast("Archived to the Library");
+    var done = doneChapters(book) === book.totalChapters && book.pagesRead >= book.totalPages;
+    function run() {
+      change("Moved to your library.", book, function () { book.archived = true; book.finished = new Date().toISOString(); });
+      var t = OX.totals();
+      if (t.booksDone >= S().rules.booksToWin && !S().seenVictory) {
+        S().seenVictory = true; OX.save();
+        ceremonyQueue.push({ kind: "victory", text: plural(t.booksDone, "book") + ", " + plural(t.pages, "page") + " and " + plural(t.chapters, "chapter") + "." });
+        if ($("#ceremony").hidden) nextCeremony();
+      }
+    }
+    if (done) run();
+    else ask("Finish " + book.title + "?", "You have logged " + num(book.pagesRead) + " of " + plural(book.totalPages, "page") + " and " +
+      doneChapters(book) + " of " + plural(book.totalChapters, "chapter") + ". It will go to your library with those numbers.", "Finish it", run);
   }
 
   /* ============================================================
@@ -960,90 +838,65 @@
      ============================================================ */
   function onClick(e) {
     var el = e.target.closest("[data-action]");
-    if (!el) return;
-    var act = el.dataset.action;
-    var id = +el.dataset.id;
-    var book = id ? window.OX.getBook(id) : null;
+    if (!el || /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;
+    var act = el.dataset.action, id = +el.dataset.id, book = id ? OX.getBook(id) : null;
+    if (window.OXPROGRESS.click(act, el)) return;
 
     switch (act) {
-      case "goto": go(el.dataset.to); break;
-      case "closemodal": closeModal(); break;
+      case "goto": if (!$("#scrim").hidden) { opener = null; closeModal(); } go(el.dataset.to); break;
+      case "more":
+        var t = OX.totals();
+        showModal('<div class="modal__body"><h2>More</h2><div class="sheetnav" style="margin-top:12px">' +
+          Object.keys(VIEWS).filter(function (k) { return VIEWS[k].extra; }).map(function (k) { return navItem(k, t).replace("nav__item--extra", ""); }).join("") +
+          '<button class="nav__item" data-action="themequick">' + $("#themeQuick").innerHTML + '</button></div></div>', "modal--small");
+        break;
+      case "closemodal": pending = null; closeModal(); break;
+      case "confirmed": { var fn = pending; pending = null; closeModal(); if (fn) fn(); break; }
 
-      case "sign": {
-        var v = ($("#readerName") || {}).value || "";
-        S().reader = v.trim().slice(0, 60);
-        window.OX.save(); render();
-        if (S().reader) toast("Welcome, " + S().reader);
+      case "addfirst": go("reading"); $(".adder").open = true; $("#nbTitle").focus(); break;
+      case "openbook":
+        if (book) {
+          go(book.archived ? "library" : "reading");
+          $("#book" + id).scrollIntoView({ block: "start" });
+        }
         break;
-      }
-      case "savename": {
-        S().reader = (($("#setName") || {}).value || "").trim().slice(0, 60);
-        window.OX.save(); render(); toast("Name saved");
-        break;
-      }
-
-      case "addbook": {
-        var title = (($("#nbTitle") || {}).value || "").trim();
-        if (!title) { toast("A book needs a title"); $("#nbTitle").focus(); break; }
-        var pages = parseInt(($("#nbPages") || {}).value, 10) || 300;
-        var chs = parseInt(($("#nbChapters") || {}).value, 10) || 20;
-        window.OX.addBook({
-          title: title.slice(0, 140),
-          author: (($("#nbAuthor") || {}).value || "").trim().slice(0, 100),
-          totalPages: Math.min(20000, Math.max(1, pages)),
-          totalChapters: Math.min(500, Math.max(1, chs))
-        });
-        render();
-        toast("Added to the desk");
-        break;
-      }
 
       case "pages": if (book) setPages(book, book.pagesRead + (+el.dataset.delta)); break;
-      case "allpages": if (book) setPages(book, book.totalPages); break;
-      case "chapter": if (book) toggleChapter(book, +el.dataset.i); break;
-      case "nextchapter": if (book) nextChapter(book); break;
-
+      case "chapter":
+        if (book) {
+          var i = +el.dataset.i;
+          change(book.chapters[i] ? "Chapter " + (i + 1) + " unmarked." : "Chapter " + (i + 1) + " finished.", book, function () { book.chapters[i] = !book.chapters[i]; });
+        }
+        break;
+      case "nextchapter":
+        if (book) {
+          var n = book.chapters.indexOf(false);
+          if (n > -1) change("Chapter " + (n + 1) + " finished.", book, function () { finishChapter(book, n); });
+        }
+        break;
       case "allchapters":
-        if (book) {
-          for (var i = 0; i < book.chapters.length; i++) book.chapters[i] = true;
-          if (book.pagesRead < book.totalPages) book.pagesRead = book.totalPages;
-          afterChange({ bookTitle: book.title });
-        }
+        if (book) change("All chapters finished.", book, function () { finishChapter(book, book.totalChapters - 1); book.chapters = book.chapters.map(function () { return true; }); });
         break;
-      case "noneChapters":
-        if (book) {
-          for (var j = 0; j < book.chapters.length; j++) book.chapters[j] = false;
-          afterChange({ bookTitle: book.title });
-        }
+      case "nochapters":
+        if (book) change("Chapters cleared.", book, function () { book.chapters = book.chapters.map(function () { return false; }); });
         break;
-
-      case "rate":
-        if (book) { book.rating = (book.rating === +el.dataset.v) ? 0 : +el.dataset.v; window.OX.save(); render(); }
-        break;
+      case "rate": if (book) { book.rating = book.rating === +el.dataset.v ? 0 : +el.dataset.v; OX.save(); render(); } break;
 
       case "archive": if (book) archive(book); break;
-      case "unarchive":
-        if (book) { book.archived = false; book.finished = null; afterChange(); toast("Back on the desk"); }
-        break;
-
+      case "unarchive": if (book) change("Back on your desk.", book, function () { book.archived = false; book.finished = null; }); break;
       case "delbook":
         if (book) {
-          if (S().prefs.confirmDelete &&
-              !window.confirm('Remove "' + book.title + '"? Whatever its chapters unlocked is released.')) break;
-          window.OX.removeBook(id);
-          render();
-          toast("Removed");
+          var remove = function () { change("Removed " + book.title + ".", null, function () { OX.removeBook(id); }); };
+          if (S().prefs.confirmDelete) ask("Remove " + book.title + "?", "Its pages, notes and reading history go with it, along with whatever its chapters unlocked.", "Remove it", remove);
+          else remove();
         }
         break;
 
       case "alumnus": openAlumnus(id); break;
       case "college": openCollege(id); break;
+      case "lecture": go("lectures"); { var card = $('.lecture[data-v="' + id + '"]'); if (card) card.scrollIntoView({ block: "center" }); } break;
       case "play": play(id); break;
-
-      case "filter":
-        filters[el.dataset.k] = el.dataset.v;
-        render();
-        break;
+      case "filter": filters[el.dataset.k] = el.dataset.v; render(); break;
 
       case "mapzoom": window.OXMAP.zoomBy(+el.dataset.f); break;
       case "mapreset": window.OXMAP.reset(); break;
@@ -1053,200 +906,170 @@
         break;
       case "mapfocus": {
         var c = byId.colleges[id];
-        closeModal();
-        if (route !== "colleges") { go("colleges"); setTimeout(function () { window.OXMAP.focusOn(c.lat, c.lng, 4); }, 90); }
-        else window.OXMAP.focusOn(c.lat, c.lng, 4);
+        opener = null; closeModal();
+        if (route !== "colleges") go("colleges");
+        window.OXMAP.focusOn(c.lat, c.lng, 4);
+        $(".mapstage").scrollIntoView({ block: "center" });
         break;
       }
 
-      case "pref":
-        if (el.dataset.v) { S().prefs[el.dataset.k] = el.dataset.v; applyPrefs(); window.OX.save(); render(); }
-        break;
+      case "themequick": if (!$("#scrim").hidden) closeModal(); S().prefs.theme = document.documentElement.dataset.theme === "night" ? "day" : "night"; applyPrefs(); OX.save(); render(); break;
+      case "pref": S().prefs[el.dataset.k] = el.dataset.v; applyPrefs(); OX.save(); render(); break;
+      case "defaults": change("Default rules restored.", null, function () { S().rules = Object.assign({}, OX.DEFAULT_RULES); }); break;
 
-      case "defaults":
-        S().rules = Object.assign({}, window.OX.DEFAULT_RULES);
-        afterChange();
-        toast("Defaults restored");
-        break;
-
-      case "export": exportData(); break;
+      case "export": download("oxford-register-" + H.today() + ".json", "application/json", JSON.stringify(S(), null, 2)); toast("Copy exported"); break;
       case "reset":
-        if (window.confirm("Erase this register completely and start again? This cannot be undone.")) {
-          window.OX.store.clear();
-          window.OX.state = window.OX.freshState();
-          window.OX.save();
-          applyPrefs();
-          go("register");
-          toast("A fresh register");
-        }
+        ask("Erase everything?", "This deletes every book, note and unlock in this browser. It cannot be undone, so export a copy first if you might want it back.", "Erase it all", function () {
+          OX.store.clear(); OX.state = OX.freshState(); OX.save(); applyPrefs(); go("register"); toast("Your register is empty");
+        });
         break;
 
       case "cernext": nextCeremony(); break;
-      case "cergo": {
-        var to = el.dataset.to;
-        ceremonyQueue.length = 0;
-        nextCeremony();
-        go(to);
-        break;
-      }
-      case "cerread": {
-        ceremonyQueue.length = 0;
-        nextCeremony();
-        go("alumni");
-        setTimeout(function () { openAlumnus(id); }, 120);
-        break;
-      }
+      case "cergo": opener = null; endCeremony(); go(el.dataset.to); break;
+      case "cerread": opener = null; endCeremony(); openAlumnus(id); break;
     }
   }
 
   function onChange(e) {
-    var el = e.target.closest("[data-action]");
-    if (!el) return;
-    var act = el.dataset.action;
-    var book = el.dataset.id ? window.OX.getBook(+el.dataset.id) : null;
+    var el = e.target, act = el.dataset.action, k = el.dataset.k;
+    var book = el.dataset.id ? OX.getBook(+el.dataset.id) : null;
+    if (el.id === "importFile") { if (el.files[0]) importData(el.files[0]); return; }
 
-    if (act === "setpages" && book) { setPages(book, parseInt(el.value, 10) || 0); return; }
-
-    if (act === "review" && book) { book.review = el.value.slice(0, 4000); window.OX.save(); return; }
-
-    if (act === "edit" && book) {
+    if (act === "setpages" && book) {
+      if (el.value.trim() === "") { el.value = book.pagesRead; return; }
+      setPages(book, +el.value);
+    } else if (act === "edit" && book) {
       var f = el.dataset.f;
-      if (f === "title") book.title = el.value.trim().slice(0, 140) || book.title;
-      else if (f === "author") book.author = el.value.trim().slice(0, 100);
-      else if (f === "totalPages") {
-        book.totalPages = Math.max(1, Math.min(20000, parseInt(el.value, 10) || 1));
-        book.pagesRead = Math.min(book.pagesRead, book.totalPages);
-      } else if (f === "totalChapters") {
-        window.OX.resizeChapters(book, Math.min(500, parseInt(el.value, 10) || 1));
-      }
-      afterChange({ bookTitle: book.title });
-      return;
-    }
-
-    if (act === "rule") {
-      var k = el.dataset.k;
+      change("Saved.", book, function () {
+        if (f === "title") {
+          var was = book.title;
+          book.title = el.value.trim().slice(0, 140) || was;
+          S().log.forEach(function (x) { if (x.book === was) x.book = book.title; });
+        } else if (f === "author") book.author = el.value.trim().slice(0, 100);
+        else if (f === "totalPages") {
+          book.totalPages = Math.max(1, Math.min(20000, parseInt(el.value, 10) || book.totalPages));
+          book.pagesRead = Math.min(book.pagesRead, book.totalPages);
+        } else if (f === "totalChapters") OX.resizeChapters(book, Math.min(500, parseInt(el.value, 10) || book.totalChapters));
+      });
+    } else if (act === "rule") {
+      var lim = { pageBoost: [0.01, 5], bonusPerChapter: [0, 25], alumniCap: [1, ALUMNI.length], chaptersPerVideo: [1, 20], collegesPerBook: [1, 10], booksToWin: [1, 100] }[k];
       var v = parseFloat(el.value);
-      if (isNaN(v)) return;
-      var lim = {
-        pageBoost: [0.01, 5], bonusPerChapter: [0, 25], alumniCap: [1, ALUMNI.length],
-        chaptersPerVideo: [1, 20], collegesPerBook: [1, 10], booksToWin: [1, 100]
-      }[k];
+      if (isNaN(v)) { render(); return; }
       v = Math.min(lim[1], Math.max(lim[0], v));
       if (k !== "pageBoost" && k !== "bonusPerChapter") v = Math.round(v);
-      S().rules[k] = v;
-      afterChange();
-      return;
-    }
-
-    if (act === "pref" && el.type === "checkbox") {
-      S().prefs[el.dataset.k] = el.checked;
-      window.OX.save();
+      change("Rule updated.", null, function () { S().rules[k] = v; });
+    } else if (act === "goal") {
+      var g = parseInt(el.value, 10);
+      if (g > 0) { S().goals[k] = Math.min(+el.max, g); OX.save(); toast("Goal saved"); }
       render();
-      return;
+    } else if (act === "name") {
+      S().reader = el.value.trim().slice(0, 60); OX.save(); toast("Name saved");
+    } else if (act === "pref" && el.type === "checkbox") {
+      S().prefs[k] = el.checked; OX.save(); render();
     }
   }
 
   function onInput(e) {
-    var el = e.target.closest("[data-action]");
-    if (!el) return;
+    var el = e.target;
     if (el.dataset.action === "review") {
-      var book = window.OX.getBook(+el.dataset.id);
-      if (book) { book.review = el.value.slice(0, 4000); window.OX.save(); }
+      var book = OX.getBook(+el.dataset.id);
+      if (book) { book.review = el.value.slice(0, 4000); OX.save(); }
+    } else if (el.id === "findAlumni") {
+      filters.alumniFind = el.value;
+      $("#alumniGrid").innerHTML = alumniGrid();
     }
   }
 
-  /* ---------------------------------------------------------- data io */
-  function exportData() {
-    var blob = new Blob([JSON.stringify(S(), null, 2)], { type: "application/json" });
+  function onSubmit(e) {
+    var form = e.target.dataset.form;
+    if (!form) return;
+    e.preventDefault();
+    if (form === "sign") {
+      S().reader = $("#readerName").value.trim().slice(0, 60);
+      OX.save(); render();
+      if (S().reader) toast("Welcome, " + S().reader);
+    } else if (form === "addbook") {
+      var val = function (id) { return parseInt($("#" + id).value, 10) || 0; };
+      var title = $("#nbTitle").value.trim();
+      if (!title) { $("#nbTitle").focus(); toast("Give the book a title"); return; }
+      var chapters = Math.min(500, Math.max(1, val("nbChapters")));
+      var book;
+      var fields = {
+        title: title.slice(0, 140), author: $("#nbAuthor").value.trim().slice(0, 100),
+        totalPages: Math.min(20000, Math.max(1, val("nbPages"))), totalChapters: chapters,
+        pagesRead: val("nbAt"), chaptersDone: Math.min(chapters, Math.max(0, val("nbDone")))
+      };
+      $$("[data-draft]", e.target).forEach(function (i) { i.value = ""; });
+      $(".adder").open = false;
+      change("Added " + fields.title + ".", null, function () { book = OX.addBook(fields); });
+      var card = $("#book" + book.id);
+      if (card) card.scrollIntoView({ block: "start" });
+    } else window.OXPROGRESS.submit(form);
+  }
+
+  /* ---------------------------------------------------------- files */
+  function download(name, type, text) {
     var a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "oxford-register-" + new Date().toISOString().slice(0, 10) + ".json";
+    a.href = URL.createObjectURL(new Blob([text], { type: type }));
+    a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-    toast("Register exported");
   }
 
   function importData(file) {
     var fr = new FileReader();
     fr.onload = function () {
       try {
-        var incoming = JSON.parse(fr.result);
-        if (!incoming || !Array.isArray(incoming.books)) throw new Error("shape");
-        incoming.rules = Object.assign({}, window.OX.DEFAULT_RULES, incoming.rules || {});
-        incoming.prefs = Object.assign({}, window.OX.DEFAULT_PREFS, incoming.prefs || {});
-        incoming.granted = Object.assign({ alumni: [], videos: [], colleges: [] }, incoming.granted || {});
-        if (!incoming.queues) incoming.queues = window.OX.buildQueues(incoming.seed || 1);
-        window.OX.state = incoming;
-        window.OX.sync();
-        window.OX.save();
-        applyPrefs();
-        go("register");
-        toast("Register imported");
-      } catch (err) {
-        toast("That file is not a register");
-      }
+        var before = JSON.stringify(S());
+        OX.state = OX.adopt(JSON.parse(fr.result));
+        OX.sync(); OX.save(); applyPrefs(); go("register");
+        toast("Copy imported.", function () { OX.state = JSON.parse(before); OX.save(); applyPrefs(); render(); toast("Undone"); });
+      } catch (err) { toast("That file is not an exported register"); }
     };
     fr.readAsText(file);
   }
 
-  /* ---------------------------------------------------------- prefs */
+  /* ---------------------------------------------------------- preferences */
+  var dark = window.matchMedia("(prefers-color-scheme: dark)");
   function applyPrefs() {
-    var p = S().prefs;
-    document.documentElement.setAttribute("data-theme", p.theme);
-    document.documentElement.setAttribute("data-motion", p.motion);
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", p.theme === "night" ? "#00101F" : "#EDE6D5");
+    var p = S().prefs, root = document.documentElement;
+    root.dataset.theme = p.theme === "night" || (p.theme === "auto" && dark.matches) ? "night" : "day";
+    root.dataset.motion = p.motion;
+    root.dataset.text = p.textSize;
+    $('meta[name="theme-color"]').setAttribute("content", root.dataset.theme === "night" ? "#142739" : "#FBFCFA");
   }
 
   /* ============================================================
      BOOT
      ============================================================ */
   function boot() {
-    window.OX.load();
-    window.OX.sync();
-    applyPrefs();
-
-    var nav = $("#nav");
-    nav.innerHTML = Object.keys(VIEWS).map(function (k) {
-      return '<button class="nav__item" data-route="' + k + '" aria-current="false">' +
-        '<span class="nav__glyph">' + GLYPH[k] + '</span>' +
-        '<span class="nav__label">' + VIEWS[k].label + '</span>' +
-        '<span class="nav__count"></span></button>';
-    }).join("");
-
-    nav.addEventListener("click", function (e) {
-      var b = e.target.closest(".nav__item");
-      if (b) go(b.dataset.route);
-    });
-
+    OX.load(); OX.sync(); OX.save(); applyPrefs();
     document.addEventListener("click", onClick);
     document.addEventListener("change", onChange);
     document.addEventListener("input", onInput);
-
-    document.addEventListener("change", function (e) {
-      if (e.target.id === "importFile" && e.target.files && e.target.files[0]) importData(e.target.files[0]);
-    });
-
-    $("#scrim").addEventListener("click", function (e) { if (e.target.id === "scrim") closeModal(); });
+    document.addEventListener("submit", onSubmit);
+    $("#scrim").addEventListener("click", function (e) { if (e.target.id === "scrim") { pending = null; closeModal(); } });
     document.addEventListener("keydown", function (e) {
-      if (e.key !== "Escape") return;
-      if (!$("#ceremony").hidden) nextCeremony();
-      else if (!$("#scrim").hidden) closeModal();
+      var cer = $("#ceremony"), scrim = $("#scrim"), top = !cer.hidden ? cer : !scrim.hidden ? scrim : null;
+      if (e.key === "Escape" && top) { if (top === cer) nextCeremony(); else { pending = null; closeModal(); } }
+      else if (e.key === "Tab" && top) trap(top, e);
+      else if ((e.key === "Enter" || e.key === " ") && e.target.id === "importLabel") { e.preventDefault(); $("#importFile").click(); }
     });
-
     window.addEventListener("hashchange", function () { go(location.hash.slice(1) || "register"); });
+    window.addEventListener("popstate", function () { go(location.hash.slice(1) || "register"); });
+    if (dark.addEventListener) dark.addEventListener("change", function () { applyPrefs(); render(); });
+    // another tab of the register saved: pick its state up instead of overwriting it
+    window.addEventListener("storage", function (e) { if (e.newValue && e.key === OX.KEY) { OX.load(); applyPrefs(); render(); } });
 
-    go(location.hash.slice(1) || "register");
+    var name = location.hash.slice(1);
+    route = VIEWS[name] ? name : "register";
+    render(true);
   }
 
-  var GLYPH = {
-    register: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4h9a3 3 0 0 1 3 3v13a2.5 2.5 0 0 0-2.5-2.5H4z"/><path d="M20 4h-4v13.5H18a2 2 0 0 1 2 2z"/></svg>',
-    reading:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 6.5S9.5 4 5 4v14c4.5 0 7 2.5 7 2.5s2.5-2.5 7-2.5V4c-4.5 0-7 2.5-7 2.5z"/><path d="M12 6.5v14"/></svg>',
-    library:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="M16.5 5.2l3.3 14.2"/></svg>',
-    alumni:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8.5 12 4l10 4.5-10 4.5z"/><path d="M6 10.8V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.2"/></svg>',
-    colleges: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8.5 9.5 5v14L3 22z"/><path d="M9.5 5 15 8v14l-5.5-3z"/><path d="M15 8l6-3v14l-6 3z"/></svg>',
-    lectures: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M10.5 9.3l4.6 2.7-4.6 2.7z"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4 5.3 5.3"/></svg>'
+  window.OXUI = {
+    $: $, $$: $$, esc: esc, num: num, plural: plural, pct: pct, meter: meter, ring: ring, weekDots: weekDots, streakLine: streakLine,
+    stars: stars, thumb: thumb, icons: ICON, byId: byId, toast: toast, change: change, render: render, download: download,
+    openBooks: openBooks, doneChapters: doneChapters, longDate: longDate, field: field
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
