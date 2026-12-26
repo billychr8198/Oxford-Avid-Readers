@@ -1,0 +1,173 @@
+/* ============================================================
+   merge.js: joining the registers of two devices
+
+   Pure functions, no network. `base` is the last version both sides
+   agreed on. For every detail, a side that changed it since then wins;
+   if both changed it, the rule below keeps the most reading:
+   the further page, every finished chapter, both sets of notes.
+   With no base (a first sign-in) books are matched by title and author.
+   ============================================================ */
+(function () {
+  "use strict";
+
+  var OX = window.OX, H = window.OXHISTORY;
+
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+
+  function sorted(x) {
+    if (Array.isArray(x)) return x.map(sorted);
+    if (!x || typeof x !== "object") return x;
+    var out = {};
+    Object.keys(x).sort().forEach(function (k) { out[k] = sorted(x[k]); });
+    return out;
+  }
+
+  /* What travels to the account. Theme, text size and the like belong to a
+     device, and the draw queues can always be rebuilt from the seed. */
+  function pack(state) {
+    var s = clone(state);
+    delete s.prefs; delete s.look; delete s.queues; delete s.v;
+    return JSON.stringify(sorted(s));
+  }
+
+  function unpack(text) { return OX.adopt(JSON.parse(text)); }
+
+  function same(a, b) { return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b)); }
+
+  function pick(b, m, t, both) {
+    if (same(m, t) || (b !== undefined && same(m, b))) return t;
+    if (b !== undefined && same(t, b)) return m;
+    return both ? both(m, t) : t;
+  }
+  function more(m, t) { return Math.max(m, t); }
+  function some(m, t) { return t || m; }
+
+  function notes(m, t) {
+    if (t.indexOf(m) > -1) return t;
+    if (m.indexOf(t) > -1) return m;
+    var joined = t + "\n\n" + m;
+    return joined.length <= 4000 ? joined : (t.length >= m.length ? t : m);
+  }
+
+  function mergeBook(b, m, t) {
+    b = b || {};
+    var n = pick(b.totalChapters, m.totalChapters, t.totalChapters, more), chapters = [];
+    for (var i = 0; i < n; i++) {
+      chapters.push(pick(b.chapters ? !!b.chapters[i] : undefined, !!m.chapters[i], !!t.chapters[i], some));
+    }
+    var archived = pick(b.archived, m.archived, t.archived, some);
+    return {
+      id: t.id,
+      title: pick(b.title, m.title, t.title),
+      author: pick(b.author, m.author, t.author, some),
+      totalPages: pick(b.totalPages, m.totalPages, t.totalPages),
+      totalChapters: n,
+      pagesRead: pick(b.pagesRead, m.pagesRead, t.pagesRead, more),
+      chapters: chapters,
+      review: pick(b.review, m.review, t.review, notes),
+      rating: pick(b.rating, m.rating, t.rating, some),
+      archived: archived,
+      started: pick(b.started, m.started, t.started, function (x, y) { return !x ? y : !y ? x : x < y ? x : y; }),
+      finished: archived ? pick(b.finished, m.finished, t.finished, some) || m.finished || t.finished : null
+    };
+  }
+
+  /* First sign-in: the two registers have never met, so book number 3 here
+     is not book number 3 there. */
+  function relabel(mine, theirs) {
+    var used = {}, map = {}, taken = {};
+    function name(b) { return (b.title + "\u0000" + b.author).trim().toLowerCase(); }
+    theirs.books.forEach(function (b) { taken[b.id] = true; });
+    mine.books.forEach(function (b) {
+      var twin = theirs.books.filter(function (t) { return !used[t.id] && name(t) === name(b); })[0];
+      if (twin) { used[twin.id] = true; map[b.id] = twin.id; }
+      else map[b.id] = taken[b.id] ? OX.newId({ books: mine.books.concat(theirs.books) }) : b.id;
+    });
+    mine.books.forEach(function (b) { b.id = map[b.id]; });
+    function swap(day) {
+      var out = {};
+      Object.keys(day).forEach(function (id) { if (map[id]) out[map[id]] = day[id]; });
+      return out;
+    }
+    Object.keys(mine.history.days).forEach(function (k) { mine.history.days[k] = swap(mine.history.days[k]); });
+    mine.history.undated = swap(mine.history.undated);
+  }
+
+  function find(s, id) { return s && s.books.filter(function (b) { return b.id === id; })[0]; }
+
+  function readingOf(s, id) {
+    var out = {};
+    if (!s) return out;
+    Object.keys(s.history.days).forEach(function (k) { if (s.history.days[k][id]) out[k] = s.history.days[k][id]; });
+    if (s.history.undated[id]) out[""] = s.history.undated[id];
+    return out;
+  }
+
+  function merge(base, mine, theirs) {
+    mine = clone(mine); theirs = clone(theirs); base = base ? clone(base) : null;
+    if (!base) relabel(mine, theirs);
+
+    var out = clone(theirs), latest = {};
+    out.history = { days: {}, undated: {} };
+    out.books = [];
+
+    var ids = [];
+    mine.books.forEach(function (b) { if (!find(theirs, b.id)) ids.push(b.id); });
+    theirs.books.forEach(function (b) { ids.push(b.id); });
+
+    ids.forEach(function (id) {
+      var b = find(base, id), m = find(mine, id), t = find(theirs, id);
+      var rb = readingOf(base, id), rm = readingOf(mine, id), rt = readingOf(theirs, id), book;
+      if (m && t) book = mergeBook(b, m, t);
+      else {
+        // only one side has it: new there, or removed on the other side
+        var only = m || t, r = m ? rm : rt;
+        if (b && same(b, only) && same(rb, r)) return;
+        book = clone(only);
+        rm = rt = r; rb = {};
+      }
+      out.books.push(book);
+
+      var keys = {};
+      [rb, rm, rt].forEach(function (r) { Object.keys(r).forEach(function (k) { keys[k] = 1; }); });
+      Object.keys(keys).forEach(function (k) {
+        var e = [0, 1].map(function (i) {
+          var v = function (r) { return r[k] ? r[k][i] : 0; };
+          return pick(base ? v(rb) : undefined, v(rm), v(rt), more);
+        });
+        if (k && (!same(rm[k], rb[k]) || !same(rt[k], rb[k])) && (!latest[id] || k > latest[id])) latest[id] = k;
+        if (!e[0] && !e[1]) return;
+        if (k) (out.history.days[k] = out.history.days[k] || {})[id] = e;
+        else out.history.undated[id] = e;
+      });
+    });
+
+    // each book's dated and undated reading must add up to its totals again
+    out.books.forEach(function (b) { b.pagesRead = Math.min(b.pagesRead, b.totalPages); H.settle(out, b, latest[b.id] || null); });
+
+    ["rules", "goals"].forEach(function (g) {
+      Object.keys(theirs[g]).forEach(function (k) { out[g][k] = pick(base ? base[g][k] : undefined, mine[g][k], theirs[g][k]); });
+    });
+    out.reader = pick(base ? base.reader : undefined, mine.reader, theirs.reader, some);
+    out.seed = pick(base ? base.seed : undefined, mine.seed, theirs.seed);
+    out.matriculated = pick(base ? base.matriculated : undefined, mine.matriculated, theirs.matriculated, function (x, y) { return x < y ? x : y; });
+    out.seenVictory = pick(base ? base.seenVictory : undefined, mine.seenVictory, theirs.seenVictory, some);
+
+    var known = {};
+    ["alumni", "videos", "colleges"].forEach(function (k) {
+      out.granted[k] = theirs.granted[k].concat(mine.granted[k].filter(function (id) { return theirs.granted[k].indexOf(id) < 0; }));
+    });
+    out.log = theirs.log.concat(mine.log).filter(function (e) {
+      var k = e.kind + e.ref;
+      if (known[k]) return false;
+      known[k] = true; return true;
+    }).sort(function (a, b) { return a.at - b.at || (a.kind + a.ref < b.kind + b.ref ? -1 : 1); });
+
+    delete out.queues;
+    out = OX.adopt(out);
+    OX.sync(null, out);   // unlocks always follow from the totals
+    return out;
+  }
+
+  window.OXMERGE = { merge: merge, pack: pack, unpack: unpack };
+})();

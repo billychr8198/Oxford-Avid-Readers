@@ -215,7 +215,6 @@
       reader: "",
       matriculated: new Date().toISOString(),
       books: [],
-      nextBookId: 1,
       rules: Object.assign({}, DEFAULT_RULES),
       prefs: Object.assign({}, DEFAULT_PREFS),
       goals: Object.assign({}, DEFAULT_GOALS),
@@ -271,11 +270,11 @@
       booksPerYear: whole(goals.booksPerYear, 1, 500, DEFAULT_GOALS.booksPerYear)
     };
 
-    var top = 0, seen = {};
+    var seen = {};
     s.books = s.books.filter(function (b) { return b && typeof b === "object"; }).map(function (b) {
       var id = whole(b.id, 1, 1e9, 0);
       if (!id || seen[id]) id = 0;
-      if (id) { seen[id] = true; top = Math.max(top, id); }
+      if (id) seen[id] = true;
       var chapters = (Array.isArray(b.chapters) ? b.chapters : []).slice(0, 500).map(Boolean);
       if (!chapters.length) chapters = [false];
       var total = whole(b.totalPages, 1, 20000, 1);
@@ -294,8 +293,8 @@
         finished: b.finished || null
       };
     });
-    s.books.forEach(function (b) { if (!b.id) b.id = ++top; });
-    s.nextBookId = Math.max(whole(s.nextBookId, 1, 1e9, 1), top + 1);
+    s.books.forEach(function (b) { if (!b.id) b.id = newId(s); });
+    delete s.nextBookId;
 
     var granted = s.granted || {}, queues = s.queues || {}, fresh = buildQueues(s.seed);
     s.granted = {}; s.queues = {};
@@ -337,12 +336,14 @@
 
   function save() {
     try { store.write(JSON.stringify(state)); } catch (e) {}
+    if (window.OX.onsave) window.OX.onsave();
   }
 
   /* ---------------------------------------------------------- totals */
-  function totals() {
+  function totals(s) {
+    s = s || state;
     var pages = 0, chapters = 0, done = 0, active = 0;
-    state.books.forEach(function (b) {
+    s.books.forEach(function (b) {
       pages += b.pagesRead || 0;
       chapters += (b.chapters || []).filter(Boolean).length;
       if (b.archived) done++; else active++;
@@ -363,22 +364,23 @@
     return { alumni: alumni, videos: videos, colleges: colleges };
   }
 
-  function sync(context) {
-    var t = totals();
-    var want = targetCounts(t, state.rules);
+  function sync(context, s) {
+    s = s || state;
+    var t = totals(s);
+    var want = targetCounts(t, s.rules);
     var fresh = [];
 
     ["alumni", "videos", "colleges"].forEach(function (kind) {
-      var have = state.granted[kind];
+      var have = s.granted[kind];
       while (have.length > want[kind]) {
         var back = have.pop();
-        state.queues[kind].unshift(back);
-        for (var i = state.log.length - 1; i >= 0; i--) {
-          if (state.log[i].kind === kind && state.log[i].ref === back) { state.log.splice(i, 1); break; }
+        s.queues[kind].unshift(back);
+        for (var i = s.log.length - 1; i >= 0; i--) {
+          if (s.log[i].kind === kind && s.log[i].ref === back) { s.log.splice(i, 1); break; }
         }
       }
-      while (have.length < want[kind] && state.queues[kind].length) {
-        var ref = state.queues[kind].shift();
+      while (have.length < want[kind] && s.queues[kind].length) {
+        var ref = s.queues[kind].shift();
         have.push(ref);
         var entry = {
           kind: kind, ref: ref,
@@ -386,19 +388,28 @@
           at: Date.now(),
           book: context && context.bookTitle ? context.bookTitle : null
         };
-        state.log.push(entry);
+        s.log.push(entry);
         fresh.push(entry);
       }
     });
 
-    if (state.log.length > 400) state.log = state.log.slice(-400);
+    if (s.log.length > 400) s.log = s.log.slice(-400);
     return fresh;
   }
 
   /* ---------------------------------------------------------- books */
+  /* Ids are random rather than counted, so two devices can each add a book
+     while apart without both of them calling it number 14. */
+  function newId(s) {
+    var id;
+    do { id = 100000 + Math.floor(Math.random() * 899999999); }
+    while (s.books.some(function (b) { return b.id === id; }));
+    return id;
+  }
+
   function addBook(fields) {
     var b = {
-      id: state.nextBookId++,
+      id: newId(state),
       title: fields.title,
       author: fields.author || "",
       totalPages: Math.max(1, fields.totalPages | 0),
@@ -450,6 +461,8 @@
     DEFAULT_PREFS: DEFAULT_PREFS,
     DEFAULT_GOALS: DEFAULT_GOALS,
     adopt: adopt,
+    newId: newId,
+    onsave: null,
     INDICATORS: INDICATORS,
     MATURITY: MATURITY,
     evaluate: evaluate,
