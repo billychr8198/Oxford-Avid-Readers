@@ -4,8 +4,9 @@ A personal reading tracker where reading builds a university. Log the pages and
 chapters of every book, watch your shelf fill, and see the University of Oxford climb
 from a struggling institution to first in the world.
 
-Everything runs in the browser. No build step, no server, no account, no tracking.
-Your register is saved in your own browser's local storage and never leaves your device.
+Everything runs in the browser, with no build step, no adverts and no analytics. Your
+register is saved on your own device. If you want it on more than one, you can create an
+account; without one, nothing leaves your browser.
 
 > An unofficial fan project by Billy Christopher. Not affiliated with or endorsed by
 > the University of Oxford. The University's name and logo belong to the University.
@@ -84,6 +85,18 @@ cleanly releases exactly what it granted. Nothing drifts or double-counts.
 
 Every change to a book can be undone from the note that appears at the bottom of the screen.
 
+### Accounts and sync
+
+Signing in is optional, with Google or an email and password. The register always saves on
+the device first and then to the account, so reading offline is fine. When two devices have
+both changed, the changes are joined: the further page wins, every finished chapter is
+kept, and notes from both are kept. A reader who already has books on a device is asked
+whether to combine them, use the account, or use the device. Readers can sign out (with or
+without leaving a copy behind) and delete their account.
+
+Theme, text size and movement stay with each device. Setup is in
+[FIREBASE-SETUP.md](FIREBASE-SETUP.md).
+
 ### How dates work
 
 Each book's history always adds up to its own totals, so correcting a page count corrects
@@ -120,6 +133,12 @@ js/core.js              storage, seeded RNG, unlock engine, indicator maths
 js/map.js               georeferenced plan of Oxford, collision-avoiding labels
 js/ui.js                views, dialogs, events, undo
 js/progress.js          the Progress tab: tracker, calendar, reports, chart
+js/merge.js             joins the registers of two devices without losing reading
+js/account.js           sign-in and sync; loads Firebase only when someone signs in
+js/firebase-config.js   which Firebase project to use (public by design)
+js/vendor/firebase.js   the parts of the Firebase SDK in use, bundled
+tools/firebase-entry.js source of that bundle, with the build command
+firestore.rules         database rules; publish these in the Firebase console
 data/alumni.js          150 entries parsed from the source markdown
 data/colleges.js        39 entries with real coordinates and founding years
 data/videos.js          80 Oxford Union lectures

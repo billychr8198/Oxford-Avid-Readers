@@ -87,6 +87,9 @@
     play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
     moon: icon('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
     sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M18.4 5.6l-1.1 1.1M6.7 17.3l-1.1 1.1"/>'),
+    person: icon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.8 3.4-6 7-6s6.4 2.2 7 6"/>'),
+    cloud: icon('<path d="M7 18.5a4.3 4.3 0 0 1-.4-8.6 5.6 5.6 0 0 1 10.8 1.1 3.8 3.8 0 0 1-.4 7.5z"/>'),
+    warn: icon('<path d="M12 4 3 19.5h18z"/><path d="M12 10v4.5M12 17v.1"/>'),
     left: icon('<path d="m14.5 6-6 6 6 6"/>'),
     right: icon('<path d="m9.5 6 6 6-6 6"/>')
   };
@@ -191,6 +194,7 @@
       if (at) { s.scrollLeft = at[0]; s.scrollTop = at[1]; } else if (s.dataset.scroll === "heat") s.scrollLeft = s.scrollWidth;
     });
     if (key) { var el = $(key, host); if (el) el.focus({ preventScroll: true }); }
+    window.OXACCOUNT.paint();
     document.title = VIEWS[route].label + " | The Reader's Register";
   }
 
@@ -649,6 +653,8 @@
       goal("dailyPages", "Pages a day", 2000, "Used for the daily ring and the reading calendar.") +
       goal("booksPerYear", "Books a year", 500, "Shown on the Progress tab.") + '</div></section>' +
 
+      '<section class="sheet" data-account-card></section>' +
+
       '<section class="sheet"><h2>Comfort</h2><div class="choices"><div>' +
       choice("theme", "Light", [["day", "Daylight"], ["night", "Lamplight"], ["auto", "Match device"]]) + '</div><div>' +
       choice("textSize", "Text size", [["standard", "Standard"], ["large", "Large"]]) + '</div><div>' +
@@ -667,7 +673,7 @@
       '</div><button class="btn btn--sm" style="margin-top:18px" data-action="defaults">Restore the default rules</button></section>' +
 
       '<section class="sheet"><h2>Your data</h2><p>' + (OX.store.persists
-        ? "Your register is saved in this browser only. Export a copy now and then, or to move to another device."
+        ? (window.OXACCOUNT.signedIn() ? "Your register is saved in this browser and in your account." : "Your register is saved in this browser only. Sign in to keep it on every device, or export a copy now and then.")
         : "<strong>This browser is blocking storage</strong>, so your register lasts only until you close this tab. Export it first.") + '</p>' +
       '<div class="row"><button class="btn" data-action="export">Export a copy</button>' +
       '<label class="btn" tabindex="0" role="button" id="importLabel">Import a copy<input type="file" accept="application/json,.json" id="importFile" hidden></label>' +
@@ -677,6 +683,7 @@
 
       '<section class="sheet"><h2>About</h2><p>An unofficial fan project by Billy Christopher. It is not affiliated with or endorsed by the University of Oxford. ' +
       'The University&rsquo;s name and logo belong to the University.</p>' +
+      '<p class="quiet">There are no adverts and no analytics. If you create an account, your email and register are stored with Google Firebase so your devices can share them, and you can delete both above.</p>' +
       '<p class="quiet">Lectures play from YouTube in its privacy-enhanced player. Map data &copy; OpenStreetMap contributors.</p></section></div>';
   }
 
@@ -703,11 +710,15 @@
     $(".modal__close", scrim).focus();
   }
   function closeModal() {
+    var was = !$("#scrim").hidden;
     $("#scrim").hidden = true; $("#scrim").innerHTML = "";
     lock(false);
     var el = opener && $(opener); opener = null;
     if (el) el.focus({ preventScroll: true });
+    if (was) window.OXACCOUNT.closed();
   }
+
+  function clearUndo() { $$("#toasts button").forEach(function (b) { b.parentNode.remove(); }); }
 
   var pending = null;
   function ask(title, text, label, fn) {
@@ -840,7 +851,7 @@
     var el = e.target.closest("[data-action]");
     if (!el || /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;
     var act = el.dataset.action, id = +el.dataset.id, book = id ? OX.getBook(id) : null;
-    if (window.OXPROGRESS.click(act, el)) return;
+    if (window.OXPROGRESS.click(act, el) || window.OXACCOUNT.click(act, el)) return;
 
     switch (act) {
       case "goto": if (!$("#scrim").hidden) { opener = null; closeModal(); } go(el.dataset.to); break;
@@ -848,7 +859,9 @@
         var t = OX.totals();
         showModal('<div class="modal__body"><h2>More</h2><div class="sheetnav" style="margin-top:12px">' +
           Object.keys(VIEWS).filter(function (k) { return VIEWS[k].extra; }).map(function (k) { return navItem(k, t).replace("nav__item--extra", ""); }).join("") +
+          '<button class="nav__item" data-action="account" data-sync="full"></button>' +
           '<button class="nav__item" data-action="themequick">' + $("#themeQuick").innerHTML + '</button></div></div>', "modal--small");
+        window.OXACCOUNT.paint();
         break;
       case "closemodal": pending = null; closeModal(); break;
       case "confirmed": { var fn = pending; pending = null; closeModal(); if (fn) fn(); break; }
@@ -919,7 +932,7 @@
 
       case "export": download("oxford-register-" + H.today() + ".json", "application/json", JSON.stringify(S(), null, 2)); toast("Copy exported"); break;
       case "reset":
-        ask("Erase everything?", "This deletes every book, note and unlock in this browser. It cannot be undone, so export a copy first if you might want it back.", "Erase it all", function () {
+        ask("Erase everything?", "This deletes every book, note and unlock " + (window.OXACCOUNT.signedIn() ? "here, in your account and on your other devices" : "in this browser") + ". It cannot be undone, so export a copy first if you might want it back.", "Erase it all", function () {
           OX.store.clear(); OX.state = OX.freshState(); OX.save(); applyPrefs(); go("register"); toast("Your register is empty");
         });
         break;
@@ -1004,7 +1017,7 @@
       change("Added " + fields.title + ".", null, function () { book = OX.addBook(fields); });
       var card = $("#book" + book.id);
       if (card) card.scrollIntoView({ block: "start" });
-    } else window.OXPROGRESS.submit(form);
+    } else if (!window.OXACCOUNT.submit(form)) window.OXPROGRESS.submit(form);
   }
 
   /* ---------------------------------------------------------- files */
@@ -1064,12 +1077,13 @@
     var name = location.hash.slice(1);
     route = VIEWS[name] ? name : "register";
     render(true);
+    window.OXACCOUNT.boot();
   }
 
   window.OXUI = {
     $: $, $$: $$, esc: esc, num: num, plural: plural, pct: pct, meter: meter, ring: ring, weekDots: weekDots, streakLine: streakLine,
     stars: stars, thumb: thumb, icons: ICON, byId: byId, toast: toast, change: change, render: render, download: download,
-    openBooks: openBooks, doneChapters: doneChapters, longDate: longDate, field: field
+    modal: showModal, closeModal: closeModal, clearUndo: clearUndo, openBooks: openBooks, doneChapters: doneChapters, longDate: longDate, field: field
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

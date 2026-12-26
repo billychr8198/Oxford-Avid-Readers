@@ -30,6 +30,7 @@ try {
   <header class="topbar">
     <a class="logo" href="#register" aria-label="Home"><img src="assets/University_of_Oxford.svg.webp" alt="University of Oxford" width="1920" height="567"></a>
     <span>The Reader&rsquo;s Register</span>
+    <button class="btn btn--icon btn--plain" data-action="account" data-sync="icon"></button>
   </header>
 
   <!-- navigation: a left rail on wide screens, a tab bar on phones -->
@@ -42,7 +43,10 @@ try {
     <div class="rail__foot">
       <div class="rail__standing"><span>World standing</span><b id="railStanding">0.0%</b></div>
       <div class="meter"><i id="railBar" style="width:0"></i></div>
-      <button class="btn btn--sm btn--plain" id="themeQuick" data-action="themequick" style="margin:12px 0 0 -10px"></button>
+      <div class="rail__quick">
+        <button class="btn btn--sm btn--plain" data-action="account" data-sync="full"></button>
+        <button class="btn btn--sm btn--plain" id="themeQuick" data-action="themequick"></button>
+      </div>
       <p class="rail__credit">A fan project by Billy Christopher. Not affiliated with or endorsed by the University of Oxford.</p>
     </div>
   </aside>
@@ -74,5 +78,8 @@ try {
 <script src="js/map.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/progress.js"></script>
+<script src="js/merge.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/account.js"></script>
 </body>
 </html>
