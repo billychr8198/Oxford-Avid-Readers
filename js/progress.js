@@ -125,6 +125,16 @@
       '<div class="c12"><button class="btn">Put on this day</button></div></form></details></section>';
   }
 
+  /* Scenes still to come are blurred, so there is something to look forward to. */
+  function growing(t) {
+    var at = U.cityStage(t.booksDone);
+    return '<ol class="growing">' + U.city.map(function (c, i) {
+      var need = U.cityAt(i), books = plural(need, "book"), inner = U.cityImg(i, "", true);
+      if (i > at) return '<li class="later"><span class="growing__pic">' + inner + '</span><span>At ' + books + '</span></li>';
+      return '<li' + (i === at ? ' class="here"' : "") + '><button data-action="city" data-i="' + i + '"><span class="growing__pic">' + inner + '</span><span>' + c.name + (i === at ? '<span class="sr">, where you are now</span>' : "") + '</span></button></li>';
+    }).join("") + '</ol>';
+  }
+
   function road(t, ev) {
     var r = S().rules, g = S().granted, A = window.ALUMNI.length, C = window.COLLEGES.length, V = window.VIDEOS.length;
     var cap = Math.min(r.alumniCap, A), full = OX.pagesForFullStanding(r);
@@ -133,7 +143,7 @@
         U.meter(U.pct(have, all), false, name + ": " + num(have) + " of " + num(all)) + '<p>' + text + '</p></div>';
     }
     var lectureCh = Math.max(0, t.chapters - r.alumniCap), lectureAll = V * r.chaptersPerVideo;
-    return '<section class="section"><div class="section__head"><h2>The road to first in the world</h2></div><div class="road">' +
+    return '<section class="section"><div class="section__head"><h2>The road to first in the world</h2></div>' + growing(t) + '<div class="road">' +
       item("Books finished", t.booksDone, r.booksToWin, t.booksDone >= r.booksToWin ? "Oxford leads the world." : plural(r.booksToWin - t.booksDone, "more book", "more books") + " to go.") +
       item("Pages towards full standing", Math.min(t.pages, full), full, "The University stands at " + (ev.composite * 100).toFixed(1) + "%.") +
       item("Alumni met", g.alumni.length, cap, g.alumni.length >= cap ? "You have met them all." : plural(cap - t.chapters, "more chapter", "more chapters") + " to meet everyone.") +
@@ -203,7 +213,7 @@
 
     if (!r.days && !done.length) {
       var u = H.undated(S());
-      return h + '<div class="empty"><h2>Nothing logged ' + (ui.period === "all" ? "yet" : "in " + (w.name.indexOf("week") > -1 ? w.name.toLowerCase() : w.name)) + '</h2><p>' +
+      return h + '<div class="empty">' + U.ox("asleep") + '<h2>Nothing logged ' + (ui.period === "all" ? "yet" : "in " + (w.name.indexOf("week") > -1 ? w.name.toLowerCase() : w.name)) + '</h2><p>' +
         (u.pages ? "Your " + plural(u.pages, "earlier page") + " have no date, so reports cannot place them. You can add dates on the Tracker." :
           "Log a page or finish a chapter and your report starts to fill in.") + '</p><button class="btn btn--primary" data-action="goto" data-to="reading">Go to Reading</button></div>';
     }

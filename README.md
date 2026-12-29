@@ -85,6 +85,14 @@ cleanly releases exactly what it granted. Nothing drifts or double-counts.
 
 Every change to a book can be undone from the note that appears at the bottom of the screen.
 
+### The ox and the growing city
+
+Home opens on a river ford that becomes a city as you finish books: with the default 13,
+the scene changes at 1, 5, 9 and 13. Progress shows all five, with the ones still to come
+blurred. A small ox keeps you company: hopeful when there is nothing to read, in his
+armchair by today's goal, holding a lantern on evenings when a streak is about to end, and
+carrying your books when you finish one. The pictures were made for this site with ChatGPT.
+
 ### Accounts and sync
 
 Signing in is optional, with Google or an email and password. The register always saves on
@@ -146,9 +154,9 @@ data/alumni.js          150 entries parsed from the source markdown
 data/colleges.js        39 entries with real coordinates and founding years
 data/videos.js          80 Oxford Union lectures
 assets/University_of_Oxford.svg.webp   the logo in the navigation
-assets/oxford-crest.png the crest, cropped from that logo
 assets/icon.png         the browser tab and home screen icon
 assets/fonts/           Alegreya and Alegreya Sans (SIL Open Font License)
+assets/story/           the ox (six poses) and the growing city (five scenes)
 assets/alumni/          portraits
 assets/colleges/        college photographs
 assets/oxford-plan.jpg  the base plan
@@ -164,8 +172,8 @@ from `file://`, where `fetch` would be blocked by CORS.
 - Alumni entries and college write-ups are parsed directly from the supplied markdown.
 - Portraits and college photographs come from the supplied archive, resized and
   recompressed from 196 MB to about 17 MB so the repository stays within GitHub's limits.
-- Two entries have no image — **Thomas Bradwardine** and **Green Templeton College** —
-  and are given a generated armorial plate instead.
+- Two entries have no image: **Thomas Bradwardine** and **Green Templeton College**.
+  They show a plain lettered plate instead.
 - The base plan is OpenStreetMap data, © OpenStreetMap contributors, licensed
   [ODbL](https://www.openstreetmap.org/copyright). Colleges are positioned by real
   latitude and longitude, fitted to the plan through two control points.
