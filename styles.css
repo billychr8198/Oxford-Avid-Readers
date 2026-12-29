@@ -208,6 +208,7 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 3px
   min-height: 240px; padding: 8px 10px 0; overflow-x: auto; overflow-y: hidden;
   scrollbar-width: thin;
 }
+.shelf--bare .shelf__books { min-height: 128px; }
 .shelf__board { height: 12px; border-radius: 3px; background: var(--ox-blue); }
 [data-theme="night"] .shelf__board { background: #35506A; }
 .spine {
@@ -232,6 +233,45 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 3px
 .spine__mark { position: absolute; left: 0; right: 0; height: 3px; background: #F2C462; bottom: var(--at); }
 .gap { flex: 1 1 0; min-width: 9px; border: 1.5px dashed var(--line-strong); border-bottom: 0; border-radius: 4px 4px 0 0; opacity: .62; }
 .shelf__note { display: flex; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; margin: 10px 2px 0; color: var(--ink-2); }
+
+/* ============================ the storybook ============================ */
+.ox { display: block; height: auto; object-fit: contain; }
+[data-theme="night"] .ox { filter: brightness(.94) drop-shadow(0 0 1px rgba(236, 234, 224, .5)); }
+
+/* the painting dissolves into the page, so words sit on the page, not on the sky */
+.hero { position: relative; display: flex; align-items: center; min-height: 310px; }
+.hero__scene {
+  position: absolute; inset: 0 0 0 auto; width: 68%; height: 100%; object-fit: cover; object-position: 50% 42%; border-radius: 0 16px 16px 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent 4%, rgba(0, 0, 0, .3) 22%, #000 46%); mask-image: linear-gradient(90deg, transparent 4%, rgba(0, 0, 0, .3) 22%, #000 46%);
+}
+[data-theme="night"] .hero__scene, [data-theme="night"] .growing img { filter: brightness(.8) saturate(.92); }
+.hero .pagehead { position: relative; max-width: 400px; margin: 0; padding: 16px 0; }
+.hero__next { font-size: 1rem !important; }
+.hero__next strong { color: var(--ink); }
+
+.start { display: flex; align-items: center; gap: clamp(18px, 3vw, 36px); }
+.start .ox { width: 176px; flex: none; }
+.empty .ox { width: auto; height: 190px; margin: 0 auto 18px; }
+.today__ox { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 14px; }
+.today__ox .ox { width: 74px; height: 78px; flex: none; }
+.today__ox p { margin: 0; }
+.seal .ox { width: auto; height: 220px; max-width: 100%; margin: 0 auto 16px; }
+
+.grow { position: relative; aspect-ratio: 3/2; border-radius: 12px; overflow: hidden; margin-bottom: 18px; }
+.grow img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.grow__now { animation: appear 2.4s .5s var(--ease) backwards; }
+@keyframes appear { from { opacity: 0; } }
+.scene__full { display: block; width: 100%; height: auto; }
+
+.growing { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; list-style: none; margin: 0 0 22px; padding: 0; }
+.growing button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.growing__pic { display: block; aspect-ratio: 3/2; border-radius: 10px; overflow: hidden; margin-bottom: 6px; background: var(--read-soft); }
+.growing img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.growing .here .growing__pic { box-shadow: 0 0 0 2px var(--page), 0 0 0 5px var(--lamp); }
+.growing .here { font-weight: 700; }
+.growing .later { color: var(--ink-3); }
+.growing .later img { filter: blur(9px) saturate(.35); transform: scale(1.15); opacity: .6; }
+.growing button:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* ============================ home ============================ */
 .home__top { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 16px; margin-top: var(--s6); align-items: stretch; }
@@ -501,11 +541,10 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 3px
 .seal .plain { text-align: left; margin-bottom: 18px; }
 .seal .plain b { font-family: var(--f-book); font-size: 1.12rem; }
 .seal .plain small { display: block; color: var(--ink-3); }
-.seal .crest { display: block; width: 92px; margin: 0 auto 14px; filter: var(--logo-filter); }
 
-.victory { display: flex; gap: 28px; align-items: center; margin-top: var(--s6); padding: 28px; border-radius: 18px; background: var(--ox-blue); color: #fff; }
-.victory img { width: 104px; filter: brightness(0) invert(1); }
-.victory p { margin: 8px 0 0; color: #D5DEE8; max-width: 60ch; }
+.victory { display: flex; gap: 28px; align-items: center; margin-top: var(--s6); padding: 22px 32px; border-radius: 18px; background: #F6E8C6; color: #002147; }
+.victory .ox { width: 170px; flex: none; filter: none !important; }
+.victory p { margin: 8px 0 0; color: #33475C; max-width: 60ch; }
 
 .toasts { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 400; display: grid; gap: 8px; justify-items: center; width: max-content; max-width: calc(100vw - 32px); }
 .toast { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-radius: 12px; background: var(--ink); color: var(--surface); animation: rise .22s var(--ease); }
@@ -547,7 +586,13 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 3px
   .trio { grid-template-columns: 1fr; }
   .trio button + button { border-left: 0; border-top: 1px solid var(--line); }
   .toasts { bottom: 86px; }
-  .shelf__books { min-height: 206px; }
+  .shelf:not(.shelf--bare) .shelf__books { min-height: 206px; }
+  .hero { display: block; min-height: 0; }
+  .hero__scene { position: static; display: block; width: 100%; height: auto; aspect-ratio: 16/9; border-radius: 14px 14px 0 0;
+    -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
+  .hero .pagehead { max-width: none; padding: 4px 0 0; }
+  .growing { display: flex; overflow-x: auto; margin-inline: -16px; padding: 6px 16px 10px; scroll-snap-type: x proximity; }
+  .growing li { flex: 0 0 168px; scroll-snap-align: center; }
   .repbar .end { margin-left: 0; }
   .plate { align-items: flex-start; gap: 18px; }
   .plate__pic { width: 116px; }
@@ -564,6 +609,8 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 3px
   .repbar .stepper strong { min-width: 0; }
   .seg button { padding-inline: 11px; }
   .victory { flex-direction: column; align-items: flex-start; }
+  .start { gap: 14px; }
+  .start .ox { width: 108px; }
   .table .bar { display: none; }
 }
 .sheetnav { display: grid; gap: 4px; }

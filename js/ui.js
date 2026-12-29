@@ -226,9 +226,49 @@
     });
     var books = withGaps ? done.concat(openBooks().reverse()) : done;
     var gaps = "", missing = withGaps ? Math.max(0, S().rules.booksToWin - books.length) : 0;
-    for (var i = 0; i < Math.min(missing, 30); i++) gaps += '<span class="gap" style="height:' + (150 + (i * 53) % 46) + 'px"></span>';
-    return '<div class="shelf"><div class="shelf__books" data-scroll="shelf">' +
+    for (var i = 0; i < Math.min(missing, 30); i++) gaps += '<span class="gap" style="height:' + ((books.length ? 150 : 74) + (i * 53) % 46) + 'px"></span>';
+    return '<div class="shelf' + (books.length ? "" : " shelf--bare") + '"><div class="shelf__books" data-scroll="shelf">' +
       books.map(function (b) { return spine(b); }).join("") + gaps + '</div><div class="shelf__board"></div></div>';
+  }
+
+  /* ============================================================
+     THE STORYBOOK
+     One ox, and one river seen from the same bank five times over. The
+     city grows with finished books, so the last scene arrives with the
+     book that makes Oxford first in the world.
+     ============================================================ */
+  var CITY = [
+    { name: "A ford at dawn", grows: "" },
+    { name: "A village by the river", grows: "a village grows by the river" },
+    { name: "The first courtyards", grows: "the first courtyards rise" },
+    { name: "A town of colleges", grows: "a town of colleges surrounds them" },
+    { name: "A city of spires", grows: "the lamps come on in a city of spires" }
+  ];
+  /* books needed for each scene: the first book, then even steps to the last */
+  function cityAt(i) {
+    var win = S().rules.booksToWin;
+    return i === 0 ? 0 : Math.max(1, Math.round(1 + (win - 1) * (i - 1) / 3));
+  }
+  function cityStage(books) {
+    var at = 0;
+    CITY.forEach(function (c, i) { if (books >= cityAt(i)) at = i; });
+    return at;
+  }
+  function cityImg(i, cls, small) {
+    return '<img class="' + cls + '" src="assets/story/city-' + (i + 1) + (small ? "-small" : "") + '.webp" alt="' + (small ? "" : CITY[i].name) +
+      '" width="' + (small ? 420 : 1536) + '" height="' + (small ? 280 : 1024) + '"' + (small ? ' loading="lazy"' : "") + '>';
+  }
+
+  var OX_SIZE = { hopeful: [392, 560], armchair: [531, 560], asleep: [640, 439], books: [450, 560], cheering: [578, 560], lantern: [399, 560] };
+  function ox(pose, cls) {
+    return '<img class="ox ' + (cls || "") + '" src="assets/story/ox-' + pose + '.webp" alt="" width="' + OX_SIZE[pose][0] + '" height="' + OX_SIZE[pose][1] + '">';
+  }
+
+  function openCity(i) {
+    if (i > cityStage(OX.totals().booksDone)) return;
+    showModal('<div class="modal__body"><h2>' + CITY[i].name + '</h2><p class="byline">' +
+      (i ? "Reached with " + plural(cityAt(i), "finished book") + "." : "Where every register begins.") + '</p></div>', "modal--wide",
+      cityImg(i, "scene__full"));
   }
 
   /* ============================================================
@@ -243,10 +283,12 @@
       : "You have read " + plural(t.pages, "page") + " and " + plural(t.chapters, "chapter") + ". " +
         (left ? "Finish " + plural(left, "more book", "more books") + " and Oxford is first in the world." : "Oxford is first in the world, and you put it there.");
 
-    var h = '<header class="pagehead"><h1>' + hello + (S().reader ? ", " + esc(S().reader) : "") + '</h1><p>' + line + '</p>' +
+    var stage = cityStage(t.booksDone), more = stage < 4 ? cityAt(stage + 1) - t.booksDone : 0;
+    var h = '<div class="hero">' + cityImg(stage, "hero__scene") + '<header class="pagehead"><h1>' + hello + (S().reader ? ", " + esc(S().reader) : "") + '</h1><p>' + line + '</p>' +
       (S().reader ? "" : '<form class="row" data-form="sign" style="margin-top:16px"><label class="sr" for="readerName">Your name</label>' +
         '<input class="input" id="readerName" data-draft placeholder="Your name" style="max-width:240px" autocomplete="given-name" maxlength="60">' +
-        '<button class="btn">Sign the register</button></form>') + '</header>';
+        '<button class="btn">Sign the register</button></form>') +
+      '<p class="hero__next"><strong>' + CITY[stage].name + '.</strong> ' + (more ? "Finish " + plural(more, stage ? "more book" : "book", stage ? "more books" : "books") + " and " + CITY[stage + 1].grows + "." : "Your reading built this.") + '</p></header></div>';
 
     h += shelf(t, true) + '<div class="shelf__note"><span>' +
       (t.booksDone ? plural(t.booksDone, "book") + " finished" : "No books finished yet") +
@@ -294,8 +336,8 @@
   function nowPanel() {
     var open = openBooks();
     if (!open.length) {
-      return '<section class="sheet"><h2>What are you reading?</h2><p class="quiet">Add a book with its page and chapter counts. You can start partway through.</p>' +
-        '<button class="btn btn--primary" data-action="addfirst">Add a book</button></section>';
+      return '<section class="sheet start">' + ox("hopeful") + '<div><h2>What are you reading?</h2><p class="quiet">Add a book with its page and chapter counts. You can start partway through.</p>' +
+        '<button class="btn btn--primary" data-action="addfirst">Add a book</button></div></section>';
     }
     // the book touched most recently is the one to carry on with
     var last = {}, days = S().history.days;
@@ -337,9 +379,15 @@
     return s.current === 1 ? "First day of a new streak." : s.current + " days in a row" + (s.current === s.best && s.best > 2 ? ", your best yet." : ".");
   }
 
+  // the lantern only comes out in the evening, when a streak really is about to end
+  function streakAtRisk() {
+    var s = H.streaks(S());
+    return s.current > 0 && !s.today && new Date().getHours() >= 17;
+  }
+
   function todayPanel() {
     return '<section class="sheet today"><h2>Today</h2>' + ring(H.day(S(), H.today()).pages, S().goals.dailyPages) + weekDots() +
-      '<p style="text-align:center">' + streakLine() + '</p>' +
+      '<div class="today__ox">' + ox(streakAtRisk() ? "lantern" : "armchair") + '<p>' + streakLine() + '</p></div>' +
       '<button class="btn" data-action="goto" data-to="progress">See your progress</button></section>';
   }
 
@@ -379,7 +427,7 @@
   }
 
   function victoryPanel(t, ev) {
-    return '<section class="victory"><img src="assets/oxford-crest.png" alt="" width="402" height="480"><div>' +
+    return '<section class="victory">' + ox("cheering") + '<div>' +
       '<h2>Oxford is the best university in the world</h2><p>' + plural(t.booksDone, "book") + ', ' + plural(t.pages, "page") + ' and ' +
       plural(t.chapters, "chapter") + '. The endowment stands at ' + ev.rows[0].display + '. Keep reading for as long as you like.</p></div></section>';
   }
@@ -479,7 +527,7 @@
       ? plural(done.length, "finished book") + ", " + plural(pages, "page") + " between them."
       : "Finished books live here, with your notes and rating.") + '</p></header>';
     if (!done.length) {
-      return h + '<div class="empty"><h2>Your shelf is ready</h2><p>Finish a book in Reading and it takes its place here. ' +
+      return h + '<div class="empty">' + ox("hopeful") + '<h2>Your shelf is ready</h2><p>Finish a book in Reading and it takes its place here. ' +
         'Each one also opens ' + plural(S().rules.collegesPerBook, "college") + ' on the map.</p>' +
         '<button class="btn btn--primary" data-action="goto" data-to="reading">Go to Reading</button></div>';
     }
@@ -683,6 +731,7 @@
 
       '<section class="sheet"><h2>About</h2><p>An unofficial fan project by Billy Christopher. It is not affiliated with or endorsed by the University of Oxford. ' +
       'The University&rsquo;s name and logo belong to the University.</p>' +
+      '<p class="quiet">The ox and the growing city were made for this site with ChatGPT.</p>' +
       '<p class="quiet">There are no adverts and no analytics. If you create an account, your email and register are stored with Google Firebase so your devices can share them, and you can delete both above.</p>' +
       '<p class="quiet">Lectures play from YouTube in its privacy-enhanced player. Map data &copy; OpenStreetMap contributors.</p></section></div>';
   }
@@ -770,8 +819,13 @@
     var next = '<button class="btn btn--primary" data-action="cernext">' + (ceremonyQueue.length ? "Next" : "Keep reading") + '</button>';
     var x = byId[e.kind] && byId[e.kind][(e.refs || [])[0]], h;
     if (e.kind === "victory") {
-      h = '<div class="seal seal--wide"><img class="crest" src="assets/oxford-crest.png" alt=""><h2>Oxford is the best university in the world</h2>' +
+      h = '<div class="seal seal--wide">' + ox("cheering") + '<h2>Oxford is the best university in the world</h2>' +
         '<p>' + e.text + ' Thank you for reading.</p><div class="row">' + next + '</div></div>';
+    } else if (e.kind === "book") {
+      h = '<div class="seal">' + ox("books") + '<h2>You finished ' + esc(e.title) + '</h2><p>' + e.text + '</p><div class="row">' + next + '</div></div>';
+    } else if (e.kind === "city") {
+      h = '<div class="seal seal--wide"><div class="grow">' + cityImg(e.to - 1, "grow__was") + cityImg(e.to, "grow__now") + '</div><h2>' + CITY[e.to].name +
+        '</h2><p>Your reading is building something.</p><div class="row">' + next + '</div></div>';
     } else if (e.kind === "alumni" && e.refs.length === 1) {
       h = '<div class="seal"><h2>' + esc(x.name) + '</h2><p>joins the alumni you have met</p><div class="seal__pic">' + portrait(x) + '</div><div class="row">' + next +
         '<button class="btn" data-action="cerread" data-id="' + x.id + '">Read their story</button></div></div>';
@@ -831,7 +885,13 @@
   function archive(book) {
     var done = doneChapters(book) === book.totalChapters && book.pagesRead >= book.totalPages;
     function run() {
+      var had = OX.totals().booksDone, was = cityStage(had), now = cityStage(had + 1);
+      if (S().prefs.ceremonies) {
+        ceremonyQueue.push({ kind: "book", title: book.title, text: plural(book.pagesRead, "page") + " and " + plural(doneChapters(book), "chapter") + ". That makes " + plural(had + 1, "finished book") + "." });
+        if (now > was) ceremonyQueue.push({ kind: "city", to: now });
+      }
       change("Moved to your library.", book, function () { book.archived = true; book.finished = new Date().toISOString(); });
+      if (ceremonyQueue.length && $("#ceremony").hidden) nextCeremony();
       var t = OX.totals();
       if (t.booksDone >= S().rules.booksToWin && !S().seenVictory) {
         S().seenVictory = true; OX.save();
@@ -907,6 +967,7 @@
 
       case "alumnus": openAlumnus(id); break;
       case "college": openCollege(id); break;
+      case "city": openCity(+el.dataset.i); break;
       case "lecture": go("lectures"); { var card = $('.lecture[data-v="' + id + '"]'); if (card) card.scrollIntoView({ block: "center" }); } break;
       case "play": play(id); break;
       case "filter": filters[el.dataset.k] = el.dataset.v; render(); break;
@@ -1083,7 +1144,7 @@
   window.OXUI = {
     $: $, $$: $$, esc: esc, num: num, plural: plural, pct: pct, meter: meter, ring: ring, weekDots: weekDots, streakLine: streakLine,
     stars: stars, thumb: thumb, icons: ICON, byId: byId, toast: toast, change: change, render: render, download: download,
-    modal: showModal, closeModal: closeModal, clearUndo: clearUndo, openBooks: openBooks, doneChapters: doneChapters, longDate: longDate, field: field
+    ox: ox, city: CITY, cityAt: cityAt, cityStage: cityStage, cityImg: cityImg, modal: showModal, closeModal: closeModal, clearUndo: clearUndo, openBooks: openBooks, doneChapters: doneChapters, longDate: longDate, field: field
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
