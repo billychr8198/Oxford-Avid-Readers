@@ -244,7 +244,7 @@ details > summary:hover { text-decoration: underline; text-underline-offset: 3px
   position: absolute; inset: 0 0 0 auto; width: 68%; height: 100%; object-fit: cover; object-position: 50% 42%; border-radius: 0 16px 16px 0;
   -webkit-mask-image: linear-gradient(90deg, transparent 4%, rgba(0, 0, 0, .3) 22%, #000 46%); mask-image: linear-gradient(90deg, transparent 4%, rgba(0, 0, 0, .3) 22%, #000 46%);
 }
-[data-theme="night"] .hero__scene, [data-theme="night"] .growing img { filter: brightness(.8) saturate(.92); }
+[data-theme="night"] .growing img { filter: brightness(.8) saturate(.92); }
 .hero .pagehead { position: relative; max-width: 400px; margin: 0; padding: 16px 0; }
 .hero__next { font-size: 1rem !important; }
 .hero__next strong { color: var(--ink); }
@@ -305,7 +305,7 @@ button.nextcard { cursor: pointer; }
 .nextcard .rcard { width: 88px; flex: none; }
 .nextcard strong { display: block; font-family: var(--f-book); font-size: 1.14rem; color: var(--ink); }
 
-.album { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; list-style: none; margin: 0; padding: 3px; }
+.album { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 26px 18px; list-style: none; margin: 0; padding: 3px; }
 .album button { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 12px; }
 .album button .rcard { transition: transform .25s var(--ease); }
 .album button:hover .rcard { transform: translateY(-6px) rotate(-1deg); }
@@ -357,6 +357,65 @@ button.nextcard { cursor: pointer; }
 [data-moon="1"] body {
   background-image: radial-gradient(circle at 88% 8%, rgba(248, 233, 196, .2), transparent 260px), radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1px 1px at 62% 74%, #fff, transparent), radial-gradient(1.5px 1.5px at 78% 42%, #F8E9C4, transparent), radial-gradient(1px 1px at 40% 88%, #fff, transparent), radial-gradient(1px 1px at 8% 66%, #fff, transparent);
   background-size: 100% 900px, 340px 340px, 270px 270px, 460px 460px, 310px 310px, 220px 220px; background-attachment: fixed;
+}
+
+/* ============================ Madam Thorne ============================ */
+.notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 32px; align-items: center; margin-top: 24px; padding: 22px 32px 22px 28px; border-radius: 16px; background: var(--lamp-soft); border: 1px solid var(--lamp); }
+.notice__pal { border: 0; background: none; padding: 0; }
+button.notice__pal { cursor: pointer; }
+.notice__pal .ox { width: auto; height: 236px; }
+.notice h2 { font-size: 1.7rem; margin-bottom: 12px; }
+.notice .speech { background: var(--surface); }
+.notice .meter { margin: 16px 0 10px; background: var(--surface); }
+.notice > div > p:last-child { margin: 0; max-width: 62ch; }
+.rules { margin: 16px 0 12px; padding-left: 1.2em; max-width: 66ch; }
+.rules li { margin-bottom: 6px; }
+
+/* the lights go out in the painting and dust settles on the shelf */
+.hero__scene { filter: brightness(calc(1 - var(--dim, 0) * .62)) saturate(calc(1 - var(--dim, 0) * .75)); transition: filter 1.6s var(--ease); }
+[data-theme="night"] .hero__scene { filter: brightness(calc(.8 - var(--dim, 0) * .5)) saturate(calc(.92 - var(--dim, 0) * .7)); }
+.shelf--dusty .spine { filter: saturate(.45) brightness(.92); }
+.shelf--dusty .spine:not(.spine__x) { border-top: 5px solid #C9C6BB; }
+.shelf--dusty .shelf__board { background-image: linear-gradient(#C9C6BB, #C9C6BB); background-size: 100% 4px; background-repeat: no-repeat; }
+
+.promise { display: grid; grid-template-columns: auto minmax(0, 1fr) 176px; gap: 26px; align-items: center; margin-top: 16px; padding: 18px 28px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.promise__pal { display: block; width: 96px; height: 128px; overflow: hidden; border-radius: 12px; background: var(--read-soft); }
+.promise__pal .ox { width: 118px; height: auto; margin: 8px auto 0 -11px; }
+.promise h2 { font-size: 1.35rem; margin-bottom: 6px; }
+.promise .meter { margin: 10px 0; }
+.promise p { margin-bottom: 10px; }
+.promise p:last-child { margin: 0; }
+.promise .hint { margin-top: 10px; }
+.settled { font-weight: 500; color: var(--lamp-text); }
+.stamps { padding-left: 24px; border-left: 1px solid var(--line); }
+.stamps span { display: flex; gap: 6px; margin: 8px 0; }
+.stamps i { width: 30px; height: 30px; border-radius: 50%; border: 2px dashed var(--line-strong); }
+.stamps i.on { border: 3px double var(--surface); background: var(--oxblood); box-shadow: 0 0 0 2px var(--oxblood); }
+.stamps small { color: var(--ink-3); line-height: 1.35; display: block; }
+.invite { margin: 20px 0 0; color: var(--ink-2); }
+
+.statue { position: absolute; right: 5%; bottom: 6%; width: 74px; filter: drop-shadow(0 3px 4px rgba(0, 10, 25, .5)); }
+.statue .ox, [data-theme="night"] .statue .ox { width: 62px; margin: 0 auto -3px; filter: grayscale(1) contrast(1.15) sepia(.85) saturate(2.3) brightness(1.06); }
+.statue::after { content: ""; display: block; height: 20px; border-radius: 2px; background: linear-gradient(#D9CFB8, #A6997D); }
+.spine--gold { background: linear-gradient(100deg, #7A5A10, #C89B34 32%, #8A6816 58%, #B98C2A 80%, #7A5A10); }
+
+#record { display: none; }
+@media print {
+  .printing > *:not(#record) { display: none !important; }
+  .printing #record { display: block !important; text-align: center; color: #000; }
+  #record img { width: 62mm; border-radius: 4mm; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  #record h1 { font-size: 30pt; margin-top: 8mm; }
+  #record .record__what { font-family: var(--f-book); font-size: 18pt; }
+  #record small { display: block; margin-top: 12mm; }
+}
+
+[data-moon="2"] {
+  --page: #071A24; --surface: #0E2833; --sunk: #0A202A; --line: #234854; --line-strong: #6C99A6;
+  --read: #6BE0B4; --read-text: #8FEAC8; --read-soft: #1B4A4D; --ink-2: #B5CFD2; --ink-3: #93B3B8;
+}
+[data-moon="2"] body {
+  background-image: radial-gradient(60% 260px at 24% -40px, rgba(94, 230, 176, .34), transparent), radial-gradient(52% 300px at 66% -60px, rgba(158, 112, 226, .36), transparent), radial-gradient(40% 200px at 92% 20px, rgba(94, 230, 176, .2), transparent);
+  background-attachment: fixed; background-repeat: no-repeat;
 }
 
 /* ============================ home ============================ */
@@ -674,6 +733,15 @@ button.nextcard { cursor: pointer; }
   .toasts { bottom: 86px; }
   .shelf:not(.shelf--bare) .shelf__books { min-height: 206px; }
   .chain { grid-template-columns: auto minmax(0, 1fr); gap: 16px 18px; padding: 18px; }
+  .notice { grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 18px; align-items: start; }
+  .notice__pal .ox { height: 170px; }
+  .notice--new { grid-template-columns: 1fr; }
+  .notice--new .notice__pal { display: none; }
+  .promise { grid-template-columns: auto minmax(0, 1fr); gap: 16px; padding: 18px; align-items: start; }
+  .promise__pal { width: 72px; height: 100px; }
+  .promise__pal .ox { width: 90px; }
+  .stamps { grid-column: 1 / -1; padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); }
+  .statue { bottom: auto; top: calc((100vw - 32px) * .5625 - 124px); }
   .chain__pal .ox { width: 100px; height: 134px; }
   .chain .nextcard { grid-column: 1 / -1; width: 100%; border-top: 1px solid var(--line); padding-top: 14px; }
   .links i { width: 13.5%; max-width: 46px; margin-right: -1.5%; border-width: 5px; }

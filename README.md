@@ -95,25 +95,44 @@ your books when you finish one. The pictures were made for this site with ChatGP
 
 ### Reader's Cards
 
-Reading on consecutive days earns cards: The Spark (3), The Lamplighter (7), The Regular
-(14) and The Night Owl (30). Coming back after a week away earns Welcome Back. Each card
-arrives sealed and does something:
+Streaks earn cards. Each arrives sealed and does something, and none is ever taken away.
 
-| Card | Gift |
-|---|---|
-| The Spark | coloured ribbons for books |
-| The Lamplighter | a Rest Day pass, which covers a missed day; another every 7 days of a streak, two at most |
-| The Regular | choose which alumnus to meet next, from three doors |
-| The Night Owl | the Moonlight theme |
-| Welcome Back | a Rest Day pass for the new streak |
+| Streak | Card | Gift |
+|---|---|---|
+| 3 | The Spark | coloured ribbons for books |
+| 7 | The Lamplighter | a Rest Day pass; another every 7 days of a streak, two at most |
+| 14 | The Regular | choose which alumnus to meet next, from three doors |
+| 21 | The Bookbinder | choose the cover colour of any book |
+| 30 | The Night Owl | the Moonlight theme |
+| 45 | The Scholar | open one college of your choice |
+| 60 | The Navigator | hold three passes instead of two |
+| 75 | The Storyteller | three stories, and more lines from everyone |
+| 90 | The Keeper of Keys | gold covers |
+| 105 | The Stargazer | the Northern lights theme |
+| 120 | The Golden Ox | a statue on Home, and a printable record |
+| a week away | Welcome Back | a Rest Day pass for the new streak |
 
-Cards are never taken away. Passes are used automatically, on the next day of reading, when
-they can save a streak of three days or more. Clasp the chained book loses one link for each
-day of the week's streak, Wren's jar fills with the day's pages, and Ding gives an evening
-nudge and runs a lap when the daily goal is met. Tap them to hear more.
+Clasp the chained book loses a link for each day of the week's streak, Wren's jar fills with
+the day's pages, and Ding gives an evening nudge and runs a lap when the daily goal is met.
 
-Streaks and passes are worked out by replaying the calendar (`js/history.js`), so they agree
-on every device.
+### Madam Thorne's rules
+
+- **A missed day costs 7 days of the streak,** never all of it. Passes are used by themselves
+  on the next day of reading, when they help.
+- **Two or more missed days** dim the city and leave dust on the shelf.
+- **Fines are paid by reading.** Those pages count like any others, and the lights return in
+  step. Gentle: no fines. Firm: 10 pages after two days, 5 more each day, 30 at most. Strict:
+  10 a day, 50 at most. New readers are on Gentle until their first 7-day streak, then Firm,
+  unless they choose.
+- **Holidays** of up to 14 days, announced beforehand, count for nothing.
+- **The weekly promise** is optional. Say how many days you will read; one pass goes on the
+  table. Kept: it comes back with a stamp, plus a pass from 5 days (two stamps for all 7).
+  Broken: the pass is lost. Four stamps open a college.
+- Books, pages, notes, alumni, colleges and cards are never touched. Gaps from before a rule
+  applied are never punished.
+
+All of this is worked out by walking the calendar in `js/history.js`, so it agrees on every
+device and corrects itself when a page count is corrected.
 
 ### Accounts and sync
 
@@ -167,6 +186,7 @@ js/map.js               georeferenced plan of Oxford, collision-avoiding labels
 js/ui.js                views, dialogs, events, undo
 js/progress.js          the Progress tab: tracker, calendar, reports, chart
 js/cards.js             Reader's Cards, and Clasp, Wren and Ding
+js/library.js           Madam Thorne: fines, lights, holidays, the weekly promise
 js/merge.js             joins the registers of two devices without losing reading
 js/account.js           sign-in and sync; loads Firebase only when someone signs in
 js/firebase-config.js   which Firebase project to use (public by design)

@@ -171,54 +171,150 @@
     return out;
   }
 
-  /* ---------------------------------------------------------- streaks and cards
-     Everything about streaks comes from replaying the days in order, so it
-     is the same on every device and corrects itself when history does.
+  /* ---------------------------------------------------------- the library's rules
+     Streaks, passes, fines, darkness and weekly promises all come from
+     walking the calendar one day at a time. Nothing here is a stored score,
+     so every device agrees and a corrected page count corrects the lot.
 
-     A streak counts days with reading. It stays alive through today and
-     breaks once a whole day passes with nothing logged, unless a Rest Day
-     pass covers it. Every 7th day of a streak earns a pass, two at most.
-     state.rest lists the days that passes have covered. */
+     A streak grows by one for each day with reading. A missed day costs
+     seven, never the whole streak. A Rest Day pass or a holiday covers a
+     missed day completely. Every 7th day earns a pass.
+
+     Missing days in a row also dims the city, and brings a fine in pages.
+     Reading pays the fine, and those pages count like any others.
+
+       state.rest   days covered by passes
+       state.off    days of holiday, announced beforehand
+       state.law    { from, since, mode }: `from` is when sliding streaks
+                    began for this reader (before it, a gap ended a streak);
+                    `since` is when the current strictness was chosen, so a
+                    new rule never punishes an old gap
+       state.promise { on, weeks: { monday: { days, made } } }             */
   var CARDS = [
     { id: "spark", days: 3 }, { id: "lamplighter", days: 7 }, { id: "regular", days: 14 },
-    { id: "owl", days: 30 }, { id: "welcome", days: 0 }
+    { id: "bookbinder", days: 21 }, { id: "owl", days: 30 }, { id: "scholar", days: 45 },
+    { id: "navigator", days: 60 }, { id: "storyteller", days: 75 }, { id: "keeper", days: 90 },
+    { id: "stargazer", days: 105 }, { id: "golden", days: 120 }, { id: "welcome", days: 0 }
   ];
-  var AWAY = 7, MAX_PASSES = 2, WORTH_SAVING = 3;
+  var AWAY = 7, SLIP = 7, WORTH_SAVING = 3, MAX_OFF = 14, MODES = ["auto", "gentle", "firm", "strict"];
 
-  function replay(state) {
-    var days = state.history.days, rest = {}, now = today();
-    (state.rest || []).forEach(function (k) { if (!days[k]) rest[k] = true; });
-    var run = 0, best = 0, passes = 0, prev = null, earned = {};
-    function win(id, k) { if (earned[id]) earned[id].times++; else earned[id] = { day: k, times: 1 }; }
-
-    Object.keys(days).concat(Object.keys(rest)).filter(function (k) { return k <= now; }).sort().forEach(function (k) {
-      var gap = prev ? span(prev, k) : 0;
-      prev = k;
-      if (gap > 1) run = 0;
-      if (rest[k]) { if (run) passes = Math.max(0, passes - 1); return; }
-      if (gap > AWAY) { win("welcome", k); passes = Math.min(MAX_PASSES, passes + 1); }
-      run++; best = Math.max(best, run);
-      CARDS.forEach(function (c) { if (c.days === run) win(c.id, k); });
-      if (run % 7 === 0) passes = Math.min(MAX_PASSES, passes + 1);
-    });
-
-    var missed = prev ? span(prev, now) - 1 : 0, saved = null;
-    if (missed > 0) {
-      if (run >= WORTH_SAVING && passes >= missed) saved = { run: run, missed: missed, from: shift(prev, 1) };
-      run = 0;
-    }
-    return { current: run, best: best, today: !!days[now], passes: passes, saved: saved, earned: earned };
+  function fineFor(mode, missed) {
+    if (mode === "firm") return missed < 2 ? 0 : Math.min(30, 10 + 5 * (missed - 2));
+    if (mode === "strict") return Math.min(50, 10 * missed);
+    return 0;
   }
-  function streaks(state) { return replay(state); }
+  function mondayOf(key) { return shift(key, -((dateOf(key).getDay() + 6) % 7)); }
+  function setOf(list) { var o = {}; (list || []).forEach(function (k) { o[k] = true; }); return o; }
 
-  /* Called just before reading is logged today: spend passes on the days
-     that were missed, if that keeps a streak alive. Returns how many. */
+  function walk(state, extra) {
+    var days = state.history.days, now = today(), law = state.law, weeks = state.promise.weeks;
+    var rest = setOf(state.rest.concat(extra || [])), off = setOf(state.off);
+    var r = { current: 0, best: 0, today: !!days[now], passes: 0, earned: {}, owed: 0, peak: 0, dark: 0, missed: [], before: 0,
+              stamps: 0, week: null, last: null, mode: law.mode, saved: null, holiday: !!off[now] && !days[now] };
+    var roomy = state.cards.some(function (c) { return c.id === "navigator"; });
+
+    var starts = Object.keys(days).concat(Object.keys(weeks).map(function (k) { return weeks[k].made; })).filter(function (k) { return k <= now; }).sort();
+    var first = starts[0] || now;
+    if (span(first, now) > 1500) first = shift(now, -1500);
+
+    var gap = 0, fined = 0, peakDark = 0, started = false, w = null;
+    function mode() { return law.mode === "auto" ? (r.best >= 7 ? "firm" : "gentle") : law.mode; }
+    function room() { return roomy || r.best >= 60 ? 3 : 2; }
+    function win(id, k) { if (r.earned[id]) r.earned[id].times++; else r.earned[id] = { day: k, times: 1 }; }
+    function pass() { if (r.passes < room()) { r.passes++; return true; } return false; }
+    function open(key) {
+      if (w && w.promise && w.promise.days && !w.result) w.result = "broken";
+      r.last = w && w.key === shift(key, -7) ? w : null;
+      w = { key: key, count: 0, promise: weeks[key] || null, staked: false, result: null, off: 0, bonus: false };
+      for (var i = 0; i < 7; i++) if (off[shift(key, i)]) w.off++;
+      w.need = w.promise ? Math.min(w.promise.days, 7 - w.off) : 0;
+    }
+
+    var d = dateOf(first), k = first;
+    open(mondayOf(first));
+    for (; k <= now; d.setDate(d.getDate() + 1), k = keyOf(d)) {
+      if (d.getDay() === 1 && k !== w.key) open(k);
+      if (w.promise && w.promise.days && w.promise.made === k && r.passes > 0) { r.passes--; w.staked = true; }
+
+      if (days[k]) {
+        if (gap >= AWAY) { win("welcome", k); pass(); }
+        gap = 0; fined = 0; r.missed = []; started = true;
+        r.current++; r.best = Math.max(r.best, r.current);
+        CARDS.forEach(function (c) { if (c.days === r.current) win(c.id, k); });
+        if (r.current % 7 === 0) pass();
+
+        // reading pays the fine and brings the lights back in step with it
+        var pages = 0; Object.keys(days[k]).forEach(function (id) { pages += days[k][id][0]; });
+        r.owed = Math.max(0, r.owed - pages);
+        r.dark = r.owed ? peakDark * r.owed / r.peak : Math.max(0, r.peak ? 0 : r.dark - .5);
+        if (!r.owed) r.peak = 0;
+        if (!r.dark) peakDark = 0;
+        r.before = r.current;
+
+        w.count++;
+        if (w.promise && w.promise.days && !w.result && k >= w.promise.made && w.count >= w.need) {
+          w.result = "kept";
+          if (w.staked) pass();
+          r.stamps += w.promise.days === 7 ? 2 : 1;
+          if (w.promise.days >= 5) { if (pass()) w.bonus = true; else r.stamps++; }
+        }
+      } else if (off[k] || k === now || !started) { /* frozen: a holiday, or a day not over yet */ }
+      else if (rest[k]) { r.passes = Math.max(0, r.passes - 1); }
+      else {
+        gap++; r.missed.push(k);
+        r.current = k < law.from ? 0 : Math.max(0, r.current - SLIP);
+        if (k >= law.since) {
+          fined++;
+          var m = mode(), add = fineFor(m, fined) - fineFor(m, fined - 1), cap = m === "strict" ? 50 : 30;
+          if (add) { r.owed = Math.min(cap, r.owed + add); r.peak = Math.max(r.peak, r.owed); }
+          if (fined >= 2) { r.dark = Math.max(r.dark, Math.min(m === "gentle" ? .5 : 1, (fined - 1) / 5)); peakDark = Math.max(peakDark, r.dark); }
+        }
+      }
+    }
+    r.week = w; r.mode = mode(); r.room = room();
+    return r;
+  }
+
+  /* What the reader sees. If they have missed days and hold passes that are
+     worth spending, the result shows the streak as today's reading will
+     leave it, with `saved` saying which days the passes will cover. */
+  function streaks(state) {
+    var r = walk(state), n = Math.min(r.passes, r.missed.length);
+    if (!n || r.before < WORTH_SAVING) return r;
+    var cover = r.missed.slice(0, n), s = walk(state, cover);
+    if (s.current <= r.current) return r;
+    s.saved = { days: cover, run: s.current };
+    s.passes = r.passes;
+    return s;
+  }
+
+  /* Called just before reading is logged today. Returns the passes spent. */
   function useRest(state) {
-    var s = replay(state);
+    var s = streaks(state);
     if (s.today || !s.saved) return 0;
-    for (var i = 0; i < s.saved.missed; i++) state.rest.push(shift(s.saved.from, i));
-    state.rest.sort();
-    return s.saved.missed;
+    state.rest = state.rest.concat(s.saved.days).sort();
+    return s.saved.days.length;
+  }
+
+  function adoptRules(state) {
+    var now = today(), law = state.law || {};
+    state.law = {
+      from: isKey(String(law.from)) && law.from <= now ? law.from : now,
+      since: isKey(String(law.since)) && law.since <= now ? law.since : now,
+      mode: MODES.indexOf(law.mode) > -1 ? law.mode : "auto"
+    };
+    var once = {};
+    state.off = (Array.isArray(state.off) ? state.off : []).filter(function (k) {
+      if (typeof k !== "string" || !isKey(k) || once[k] || k > shift(now, 60)) return false;
+      once[k] = true; return true;
+    }).sort();
+    var p = state.promise || {}, weeks = {};
+    Object.keys(p.weeks || {}).forEach(function (k) {
+      var e = p.weeks[k];
+      if (!isKey(k) || mondayOf(k) !== k || !e || !isKey(String(e.made)) || mondayOf(e.made) !== k || e.made > now) return;
+      weeks[k] = { days: Math.min(7, Math.max(0, Math.round(Number(e.days)) || 0)), made: e.made };
+    });
+    state.promise = { on: !!p.on, weeks: weeks };
   }
 
   // one fixed order, so two devices holding the same cards agree they match
@@ -229,7 +325,7 @@
 
   /* Cards are kept once earned, even if the streak or the history changes. */
   function award(state) {
-    var earned = replay(state).earned, fresh = [];
+    var earned = walk(state).earned, fresh = [];
     CARDS.forEach(function (c) {
       var e = earned[c.id];
       if (!e || state.cards.some(function (x) { return x.id === c.id; })) return;
@@ -242,6 +338,7 @@
   }
 
   function adoptCards(state) {
+    adoptRules(state);
     var seen = {}, now = today();
     state.cards = (Array.isArray(state.cards) ? state.cards : []).filter(function (c) {
       if (!c || seen[c.id] || !isKey(String(c.day)) || !CARDS.some(function (x) { return x.id === c.id; })) return false;
@@ -279,6 +376,6 @@
     today: today, keyOf: keyOf, dateOf: dateOf, shift: shift, span: span, isKey: isKey,
     settle: settle, forget: forget, assign: assign, adopt: adopt,
     day: day, range: range, firstDay: firstDay, undated: undated,
-    streaks: streaks, useRest: useRest, award: award, adoptCards: adoptCards, CARDS: CARDS, pace: pace
+    streaks: streaks, useRest: useRest, award: award, adoptCards: adoptCards, CARDS: CARDS, MAX_OFF: MAX_OFF, SLIP: SLIP, mondayOf: mondayOf, pace: pace
   };
 })();

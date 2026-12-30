@@ -40,10 +40,10 @@
     var h = '<dl class="tiles" style="margin:0">' +
       tile("Today", num(today.pages), "of " + num(goal.dailyPages) + " pages", today.pages >= goal.dailyPages ? "Goal met" : num(goal.dailyPages - today.pages) + " to go") +
       tile("This week", num(week.pages), week.pages === 1 ? "page" : "pages", "Read on " + plural(week.days, "day")) +
-      tile("Streak", num(s.current), s.current === 1 ? "day" : "days", s.current && !s.today ? "Read today to keep it" : "Best " + plural(s.best, "day")) +
+      tile("Streak", num(s.current), s.current === 1 ? "day" : "days", s.owed ? num(s.owed) + " pages owed" : s.current && !s.today ? "Read today to keep it" : "Best " + plural(s.best, "day")) +
       tile("Finished in " + year, num(thisYear), "of " + plural(goal.booksPerYear, "book"), thisYear >= goal.booksPerYear ? "Goal met" : plural(goal.booksPerYear - thisYear, "book") + " to go") + '</dl>';
 
-    h += undatedPanel() + window.OXCARDS.album();
+    h += undatedPanel() + window.OXCARDS.album() + window.OXLIBRARY.invite();
 
     h += '<section class="sheet" style="margin-top:36px"><h2>Reading calendar</h2><div class="cal"><div><div class="heat" data-scroll="heat">' + heat(now) + '</div>' +
       '<div class="heat__key">' + [["Nothing", 0], ["Under half your goal", 1], ["Over half", 2], ["Goal met", 3], ["Double or more", 4]].map(function (k) {
@@ -96,7 +96,7 @@
   function dayCard(k) {
     var d = H.day(S(), k);
     return '<div class="daycard" aria-live="polite"><h3>' + (k === H.today() ? "Today" : fmt(k, FULL)) + '</h3><p class="quiet" style="margin:2px 0 0">' +
-      told(d).replace(/^n/, "N") + '</p>' + (d.books.length ? '<ul>' + d.books.map(function (b) {
+      told(d).replace(/^n/, "N") + (S().off.indexOf(k) > -1 ? ". On holiday" : S().rest.indexOf(k) > -1 ? ". Covered by a Rest Day pass" : "") + '</p>' + (d.books.length ? '<ul>' + d.books.map(function (b) {
         return '<li><b>' + esc(OX.getBook(b.id).title) + '</b><br><span class="quiet">' + told(b) + '</span></li>';
       }).join("") + '</ul>' : '<p class="small" style="margin-top:12px">Pick any day to see what you read.</p>') + '</div>';
   }

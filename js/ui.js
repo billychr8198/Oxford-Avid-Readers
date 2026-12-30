@@ -201,12 +201,12 @@
   /* ============================================================
      THE SHELF
      ============================================================ */
-  var CLOTH = ["#17406F", "#2B6250", "#7C2A36", "#7A5B17", "#5A3E63", "#2F5F73"];
+  var CLOTH = ["#17406F", "#2B6250", "#7C2A36", "#7A5B17", "#5A3E63", "#2F5F73", "#23262B", "#8F4A22", "#4F6B45", "#94701A"];
 
   function spineSize(b) {
     var w = Math.round(40 + Math.min(1, b.totalPages / 900) * 30);
     var h = Math.round(180 + ((b.id * 37 + b.totalPages) % 48));
-    return "width:" + w + "px;height:" + h + "px;--cloth:" + CLOTH[(b.id - 1) % CLOTH.length] + ";";
+    return "width:" + w + "px;height:" + h + "px;--cloth:" + CLOTH[b.cloth ? b.cloth - 1 : (b.id - 1) % 6] + ";";
   }
   function spine(b, cls) {
     var at = b.archived ? 100 : pct(b.pagesRead, b.totalPages);
@@ -214,21 +214,22 @@
     if (name.length > 44) name = name.slice(0, 42).replace(/\s+\S*$/, "") + "\u2026";
     var inner = (at > 0 && at < 100 ? '<span class="spine__mark"></span>' : "") + '<b' + (name.length > 19 ? ' class="long"' : "") + '><span>' + esc(name) + '</span></b>';
     var style = 'style="' + spineSize(b) + "--at:" + at.toFixed(1) + '%"';
-    if (cls) return '<div class="spine ' + cls + '" ' + style + ' aria-hidden="true">' + inner + '</div>';
+    if (b.cloth === 10) cls = (cls || "") + " spine--gold";
+    if (cls && cls !== " spine--gold") return '<div class="spine ' + cls + '" ' + style + ' aria-hidden="true">' + inner + '</div>';
     var state = b.archived ? "finished" : Math.round(at) + " percent read";
     if (b.ribbon) inner += '<i class="ribbon rb--' + b.ribbon + '"></i>';
-    return '<button class="spine" data-action="openbook" data-id="' + b.id + '" ' + style +
+    return '<button class="spine' + (cls || "") + '" data-action="openbook" data-id="' + b.id + '" ' + style +
       ' title="' + esc(b.title) + ", " + state + '" aria-label="' + esc(b.title) + ", " + state + '">' + inner + '</button>';
   }
 
-  function shelf(t, withGaps) {
+  function shelf(t, withGaps, dusty) {
     var done = S().books.filter(function (b) { return b.archived; }).sort(function (a, b) {
       return new Date(a.finished || 0) - new Date(b.finished || 0);
     });
     var books = withGaps ? done.concat(openBooks().reverse()) : done;
     var gaps = "", missing = withGaps ? Math.max(0, S().rules.booksToWin - books.length) : 0;
     for (var i = 0; i < Math.min(missing, 30); i++) gaps += '<span class="gap" style="height:' + ((books.length ? 150 : 74) + (i * 53) % 46) + 'px"></span>';
-    return '<div class="shelf' + (books.length ? "" : " shelf--bare") + '"><div class="shelf__books" data-scroll="shelf">' +
+    return '<div class="shelf' + (books.length ? "" : " shelf--bare") + (dusty ? " shelf--dusty" : "") + '"><div class="shelf__books" data-scroll="shelf">' +
       books.map(function (b) { return spine(b); }).join("") + gaps + '</div><div class="shelf__board"></div></div>';
   }
 
@@ -285,20 +286,21 @@
         (left ? "Finish " + plural(left, "more book", "more books") + " and Oxford is first in the world." : "Oxford is first in the world, and you put it there.");
 
     var stage = cityStage(t.booksDone), more = stage < 4 ? cityAt(stage + 1) - t.booksDone : 0;
-    var h = '<div class="hero">' + cityImg(stage, "hero__scene") + '<header class="pagehead"><h1>' + hello + (S().reader ? ", " + esc(S().reader) : "") + '</h1><p>' + line + '</p>' +
+    var lib = window.OXLIBRARY, s = H.streaks(S()), mood = lib.cityLine(s);
+    var h = '<div class="hero"' + lib.dim(s) + '>' + cityImg(stage, "hero__scene") + (window.OXCARDS.owned("golden") ? '<div class="statue">' + ox("hopeful") + '</div>' : "") + '<header class="pagehead"><h1>' + hello + (S().reader ? ", " + esc(S().reader) : "") + '</h1><p>' + line + '</p>' +
       (S().reader ? "" : '<form class="row" data-form="sign" style="margin-top:16px"><label class="sr" for="readerName">Your name</label>' +
         '<input class="input" id="readerName" data-draft placeholder="Your name" style="max-width:240px" autocomplete="given-name" maxlength="60">' +
         '<button class="btn">Sign the register</button></form>') +
-      '<p class="hero__next"><strong>' + CITY[stage].name + '.</strong> ' + (more ? "Finish " + plural(more, stage ? "more book" : "book", stage ? "more books" : "books") + " and " + CITY[stage + 1].grows + "." : "Your reading built this.") + '</p></header></div>';
+      '<p class="hero__next">' + (mood ? mood + '</p></header></div>' : '<strong>' + CITY[stage].name + '.</strong> ' + (more ? "Finish " + plural(more, stage ? "more book" : "book", stage ? "more books" : "books") + " and " + CITY[stage + 1].grows + "." : "Your reading built this.") + '</p></header></div>');
 
-    h += shelf(t, true) + '<div class="shelf__note"><span>' +
+    h += lib.notice(s) + shelf(t, true, s.dark > 0) + '<div class="shelf__note"><span>' +
       (t.booksDone ? plural(t.booksDone, "book") + " finished" : "No books finished yet") +
       (t.booksActive ? ", " + num(t.booksActive) + " open" : "") + '</span>' +
       (t.booksActive ? '<span>Each spine colours in as you read it.</span>' : "") + '</div>';
 
     if (t.booksDone >= r.booksToWin) h += victoryPanel(t, ev);
 
-    h += '<div class="home__top">' + nowPanel() + todayPanel() + '</div>' + window.OXCARDS.chain() + unlockPanel(t, ev);
+    h += '<div class="home__top">' + nowPanel() + todayPanel() + '</div>' + window.OXCARDS.chain() + lib.promise(s) + unlockPanel(t, ev);
 
     h += '<section class="section"><div class="section__head"><div><h2>How the University is doing</h2>' +
       '<p>Each page closes ' + r.pageBoost + '% of the gap to world-class, so the climb starts fast and finishes slowly.' +
@@ -689,10 +691,10 @@
       goal("dailyPages", "Pages a day", 2000, "Used for the daily ring and the reading calendar.") +
       goal("booksPerYear", "Books a year", 500, "Shown on the Progress tab.") + '</div></section>' +
 
-      '<section class="sheet" data-account-card></section>' +
+      window.OXLIBRARY.settings() + '<section class="sheet" data-account-card></section>' +
 
       '<section class="sheet"><h2>Comfort</h2><div class="choices"><div>' +
-      choice("theme", "Light", [["day", "Daylight"], ["night", "Lamplight"]].concat(window.OXCARDS.owned("owl") ? [["moon", "Moonlight"]] : [], [["auto", "Match device"]])) + '</div><div>' +
+      choice("theme", "Light", [["day", "Daylight"], ["night", "Lamplight"]].concat(window.OXCARDS.owned("owl") ? [["moon", "Moonlight"]] : [], window.OXCARDS.owned("stargazer") ? [["aurora", "Northern lights"]] : [], [["auto", "Match device"]])) + '</div><div>' +
       choice("textSize", "Text size", [["standard", "Standard"], ["large", "Large"]]) + '</div><div>' +
       choice("motion", "Movement", [["full", "Normal"], ["calm", "None"]]) + '</div></div><div style="margin-top:14px">' +
       toggle("ceremonies", "Celebrate each unlock", "Shows a portrait or college when you earn one. Turn off for a small note instead.") +
@@ -719,7 +721,7 @@
 
       '<section class="sheet"><h2>About</h2><p>An unofficial fan project by Billy Christopher. It is not affiliated with or endorsed by the University of Oxford. ' +
       'The University&rsquo;s name and logo belong to the University.</p>' +
-      '<p class="quiet">The ox, Clasp, Wren, Ding, the cards and the growing city were made for this site with ChatGPT.</p>' +
+      '<p class="quiet">The ox, Clasp, Wren, Ding, Madam Thorne, the cards and the growing city were made for this site with ChatGPT.</p>' +
       '<p class="quiet">There are no adverts and no analytics. If you create an account, your email and register are stored with Google Firebase so your devices can share them, and you can delete both above.</p>' +
       '<p class="quiet">Lectures play from YouTube in its privacy-enhanced player. Map data &copy; OpenStreetMap contributors.</p></section></div>';
   }
@@ -815,6 +817,8 @@
         '<p>' + e.text + ' Thank you for reading.</p><div class="row">' + next + '</div></div>';
     } else if (e.kind === "book") {
       h = '<div class="seal">' + ox("books") + '<h2>You finished ' + esc(e.title) + '</h2><p>' + e.text + '</p><div class="row">' + next + '</div></div>';
+    } else if (e.kind === "paid" || e.kind === "kept") {
+      h = window.OXLIBRARY.moment(e.kind, e.days) + '<div class="row">' + next + '</div></div>';
     } else if (e.kind === "card") {
       h = window.OXCARDS.sealed(e.id);
     } else if (e.kind === "city") {
@@ -855,18 +859,26 @@
     if (book && OX.getBook(book.id)) H.settle(S(), book, H.today());
     var pages = H.day(S(), H.today()).pages, held = JSON.parse(before);
     // reading today after a gap: passes step in before anything is counted
-    var spent = 0;
+    var spent = 0, owed = H.streaks(held).owed;
     if (H.streaks(S()).today && !H.streaks(held).today) { spent = H.useRest(held); S().rest = held.rest.slice(); }
+    var then = H.streaks(held), nowS = H.streaks(S()), paid = owed && !nowS.owed && nowS.today && S().law.since === held.law.since;
+    var kept = nowS.week.result === "kept" && then.week.result !== "kept" && nowS.today;
     var fresh = OX.sync(book ? { bookTitle: book.title } : null);
     var cards = S().cards.filter(function (c) { return !held.cards.some(function (x) { return x.id === c.id; }); });
     if (JSON.stringify(S()) === before) return;
     OX.save();
     render();
+    if (S().prefs.ceremonies) {
+      if (paid) ceremonyQueue.push({ kind: "paid" });
+      if (kept) ceremonyQueue.push({ kind: "kept", days: nowS.week.promise.days });
+    }
     if (S().prefs.ceremonies) cards.forEach(function (c) { ceremonyQueue.push({ kind: "card", id: c.id }); });
-    if (!announce(fresh) && ceremonyQueue.length && cards.length && $("#ceremony").hidden) nextCeremony();
+    if (!announce(fresh) && ceremonyQueue.length && (cards.length || paid || kept) && $("#ceremony").hidden) nextCeremony();
     var goal = S().goals.dailyPages, met = pages >= goal && H.day(held, H.today()).pages < goal;
     if (met) window.OXCARDS.lap();
-    if (spent) message += spent === 1 ? " A Rest Day pass saved your streak." : " Two Rest Day passes saved your streak.";
+    if (paid) message += " Fine paid in full.";
+    else if (spent) message += spent === 1 ? " A Rest Day pass covered your missed day." : " " + spent + " Rest Day passes covered your missed days.";
+    else if (nowS.owed && nowS.owed < owed) message += " " + plural(nowS.owed, "page") + " left to pay.";
     else if (met) message += " Goal met!";
     if (message) toast(message + (S().prefs.ceremonies ? "" : unlockedText(fresh) + (cards.length ? " A Reader's Card is waiting." : "")), function () {
       OX.state = JSON.parse(before);
@@ -915,7 +927,7 @@
     var el = e.target.closest("[data-action]");
     if (!el || /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;
     var act = el.dataset.action, id = +el.dataset.id, book = id ? OX.getBook(id) : null;
-    if (window.OXPROGRESS.click(act, el) || window.OXCARDS.click(act, el) || window.OXACCOUNT.click(act, el)) return;
+    if (window.OXPROGRESS.click(act, el) || window.OXCARDS.click(act, el) || window.OXLIBRARY.click(act, el) || window.OXACCOUNT.click(act, el)) return;
 
     switch (act) {
       case "goto": if (!$("#scrim").hidden) { opener = null; closeModal(); } go(el.dataset.to); break;
@@ -1013,6 +1025,7 @@
     var book = el.dataset.id ? OX.getBook(+el.dataset.id) : null;
     if (el.id === "importFile") { if (el.files[0]) importData(el.files[0]); return; }
 
+    if (window.OXLIBRARY.toggled(el)) return;
     if (act === "setpages" && book) {
       if (el.value.trim() === "") { el.value = book.pagesRead; return; }
       setPages(book, +el.value);
@@ -1082,7 +1095,7 @@
       change("Added " + fields.title + ".", null, function () { book = OX.addBook(fields); });
       var card = $("#book" + book.id);
       if (card) card.scrollIntoView({ block: "start" });
-    } else if (!window.OXACCOUNT.submit(form)) window.OXPROGRESS.submit(form);
+    } else if (!window.OXLIBRARY.submit(form) && !window.OXACCOUNT.submit(form)) window.OXPROGRESS.submit(form);
   }
 
   /* ---------------------------------------------------------- files */
@@ -1111,8 +1124,8 @@
   var dark = window.matchMedia("(prefers-color-scheme: dark)");
   function applyPrefs() {
     var p = S().prefs, root = document.documentElement;
-    root.dataset.moon = p.theme === "moon" ? "1" : "0";
-    root.dataset.theme = p.theme === "night" || p.theme === "moon" || (p.theme === "auto" && dark.matches) ? "night" : "day";
+    root.dataset.moon = p.theme === "moon" ? "1" : p.theme === "aurora" ? "2" : "0";
+    root.dataset.theme = p.theme === "night" || p.theme === "moon" || p.theme === "aurora" || (p.theme === "auto" && dark.matches) ? "night" : "day";
     root.dataset.motion = p.motion;
     root.dataset.text = p.textSize;
     $('meta[name="theme-color"]').setAttribute("content", root.dataset.theme === "night" ? "#142739" : "#FBFCFA");
@@ -1149,7 +1162,7 @@
   window.OXUI = {
     $: $, $$: $$, esc: esc, num: num, plural: plural, pct: pct, meter: meter, ring: ring, weekDots: weekDots,
     stars: stars, thumb: thumb, icons: ICON, byId: byId, toast: toast, change: change, render: render, download: download,
-    portrait: portrait, go: go, nextButton: nextButton,
+    portrait: portrait, go: go, cloth: CLOTH, nextButton: nextButton,
     stopCeremony: function () { if (!$("#ceremony").hidden) { opener = null; endCeremony(); } },
     leaveModal: function () { if (!$("#scrim").hidden) { opener = null; closeModal(); } },
     setTheme: function (t) { S().prefs.theme = t; applyPrefs(); OX.save(); render(); },
