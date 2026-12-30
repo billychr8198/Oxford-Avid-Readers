@@ -90,8 +90,30 @@ Every change to a book can be undone from the note that appears at the bottom of
 Home opens on a river ford that becomes a city as you finish books: with the default 13,
 the scene changes at 1, 5, 9 and 13. Progress shows all five, with the ones still to come
 blurred. A small ox keeps you company: hopeful when there is nothing to read, in his
-armchair by today's goal, holding a lantern on evenings when a streak is about to end, and
-carrying your books when you finish one. The pictures were made for this site with ChatGPT.
+armchair on the Reading page, holding a lantern when a pass can save a streak, and carrying
+your books when you finish one. The pictures were made for this site with ChatGPT.
+
+### Reader's Cards
+
+Reading on consecutive days earns cards: The Spark (3), The Lamplighter (7), The Regular
+(14) and The Night Owl (30). Coming back after a week away earns Welcome Back. Each card
+arrives sealed and does something:
+
+| Card | Gift |
+|---|---|
+| The Spark | coloured ribbons for books |
+| The Lamplighter | a Rest Day pass, which covers a missed day; another every 7 days of a streak, two at most |
+| The Regular | choose which alumnus to meet next, from three doors |
+| The Night Owl | the Moonlight theme |
+| Welcome Back | a Rest Day pass for the new streak |
+
+Cards are never taken away. Passes are used automatically, on the next day of reading, when
+they can save a streak of three days or more. Clasp the chained book loses one link for each
+day of the week's streak, Wren's jar fills with the day's pages, and Ding gives an evening
+nudge and runs a lap when the daily goal is met. Tap them to hear more.
+
+Streaks and passes are worked out by replaying the calendar (`js/history.js`), so they agree
+on every device.
 
 ### Accounts and sync
 
@@ -144,6 +166,7 @@ js/core.js              storage, seeded RNG, unlock engine, indicator maths
 js/map.js               georeferenced plan of Oxford, collision-avoiding labels
 js/ui.js                views, dialogs, events, undo
 js/progress.js          the Progress tab: tracker, calendar, reports, chart
+js/cards.js             Reader's Cards, and Clasp, Wren and Ding
 js/merge.js             joins the registers of two devices without losing reading
 js/account.js           sign-in and sync; loads Firebase only when someone signs in
 js/firebase-config.js   which Firebase project to use (public by design)
@@ -156,7 +179,7 @@ data/videos.js          80 Oxford Union lectures
 assets/University_of_Oxford.svg.webp   the logo in the navigation
 assets/icon.png         the browser tab and home screen icon
 assets/fonts/           Alegreya and Alegreya Sans (SIL Open Font License)
-assets/story/           the ox (six poses) and the growing city (five scenes)
+assets/story/           the characters, the cards and the growing city
 assets/alumni/          portraits
 assets/colleges/        college photographs
 assets/oxford-plan.jpg  the base plan

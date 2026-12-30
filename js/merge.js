@@ -66,6 +66,7 @@
       chapters: chapters,
       review: pick(b.review, m.review, t.review, notes),
       rating: pick(b.rating, m.rating, t.rating, some),
+      ribbon: pick(b.ribbon, m.ribbon, t.ribbon, some),
       archived: archived,
       started: pick(b.started, m.started, t.started, function (x, y) { return !x ? y : !y ? x : x < y ? x : y; }),
       finished: archived ? pick(b.finished, m.finished, t.finished, some) || m.finished || t.finished : null
@@ -152,6 +153,23 @@
     out.seed = pick(base ? base.seed : undefined, mine.seed, theirs.seed);
     out.matriculated = pick(base ? base.matriculated : undefined, mine.matriculated, theirs.matriculated, function (x, y) { return x < y ? x : y; });
     out.seenVictory = pick(base ? base.seenVictory : undefined, mine.seenVictory, theirs.seenVictory, some);
+
+    out.wish = pick(base ? base.wish : undefined, mine.wish, theirs.wish, some);
+
+    // cards and rest days: keep what either side has, unless one side undid it
+    function held(list, id) { return (list || []).filter(function (x) { return (x.id || x) === id; })[0]; }
+    function join(b, m, t) {
+      var ids = {};
+      m.concat(t).forEach(function (x) { ids[x.id || x] = 1; });
+      return Object.keys(ids).filter(function (id) { return (held(m, id) && held(t, id)) || !held(b, id); });
+    }
+    out.rest = join(base ? base.rest : [], mine.rest, theirs.rest);
+    out.cards = join(base ? base.cards : [], mine.cards, theirs.cards).map(function (id) {
+      var m = held(mine.cards, id), t = held(theirs.cards, id);
+      if (!m || !t) return m || t;
+      var first = m.day < t.day ? m : t;
+      return { id: id, day: first.day, book: first.book, open: m.open || t.open, used: m.used || t.used };
+    });
 
     var known = {};
     ["alumni", "videos", "colleges"].forEach(function (k) {

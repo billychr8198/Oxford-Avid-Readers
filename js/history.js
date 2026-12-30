@@ -171,18 +171,88 @@
     return out;
   }
 
-  /* A streak stays alive through today: it only breaks once a whole day
-     has passed with nothing logged. */
-  function streaks(state) {
-    var days = state.history.days, now = today();
-    var k = days[now] ? now : shift(now, -1), current = 0;
-    while (days[k]) { current++; k = shift(k, -1); }
-    var best = 0, run = 0, prev = null;
-    Object.keys(days).sort().forEach(function (d) {
-      run = prev && shift(prev, 1) === d ? run + 1 : 1;
-      best = Math.max(best, run); prev = d;
+  /* ---------------------------------------------------------- streaks and cards
+     Everything about streaks comes from replaying the days in order, so it
+     is the same on every device and corrects itself when history does.
+
+     A streak counts days with reading. It stays alive through today and
+     breaks once a whole day passes with nothing logged, unless a Rest Day
+     pass covers it. Every 7th day of a streak earns a pass, two at most.
+     state.rest lists the days that passes have covered. */
+  var CARDS = [
+    { id: "spark", days: 3 }, { id: "lamplighter", days: 7 }, { id: "regular", days: 14 },
+    { id: "owl", days: 30 }, { id: "welcome", days: 0 }
+  ];
+  var AWAY = 7, MAX_PASSES = 2, WORTH_SAVING = 3;
+
+  function replay(state) {
+    var days = state.history.days, rest = {}, now = today();
+    (state.rest || []).forEach(function (k) { if (!days[k]) rest[k] = true; });
+    var run = 0, best = 0, passes = 0, prev = null, earned = {};
+    function win(id, k) { if (earned[id]) earned[id].times++; else earned[id] = { day: k, times: 1 }; }
+
+    Object.keys(days).concat(Object.keys(rest)).filter(function (k) { return k <= now; }).sort().forEach(function (k) {
+      var gap = prev ? span(prev, k) : 0;
+      prev = k;
+      if (gap > 1) run = 0;
+      if (rest[k]) { if (run) passes = Math.max(0, passes - 1); return; }
+      if (gap > AWAY) { win("welcome", k); passes = Math.min(MAX_PASSES, passes + 1); }
+      run++; best = Math.max(best, run);
+      CARDS.forEach(function (c) { if (c.days === run) win(c.id, k); });
+      if (run % 7 === 0) passes = Math.min(MAX_PASSES, passes + 1);
     });
-    return { current: current, best: best, today: !!days[now] };
+
+    var missed = prev ? span(prev, now) - 1 : 0, saved = null;
+    if (missed > 0) {
+      if (run >= WORTH_SAVING && passes >= missed) saved = { run: run, missed: missed, from: shift(prev, 1) };
+      run = 0;
+    }
+    return { current: run, best: best, today: !!days[now], passes: passes, saved: saved, earned: earned };
+  }
+  function streaks(state) { return replay(state); }
+
+  /* Called just before reading is logged today: spend passes on the days
+     that were missed, if that keeps a streak alive. Returns how many. */
+  function useRest(state) {
+    var s = replay(state);
+    if (s.today || !s.saved) return 0;
+    for (var i = 0; i < s.saved.missed; i++) state.rest.push(shift(s.saved.from, i));
+    state.rest.sort();
+    return s.saved.missed;
+  }
+
+  // one fixed order, so two devices holding the same cards agree they match
+  function inOrder(cards) {
+    function at(c) { return CARDS.map(function (x) { return x.id; }).indexOf(c.id); }
+    cards.sort(function (a, b) { return at(a) - at(b); });
+  }
+
+  /* Cards are kept once earned, even if the streak or the history changes. */
+  function award(state) {
+    var earned = replay(state).earned, fresh = [];
+    CARDS.forEach(function (c) {
+      var e = earned[c.id];
+      if (!e || state.cards.some(function (x) { return x.id === c.id; })) return;
+      var top = day(state, e.day).books[0], book = top && state.books.filter(function (b) { return b.id === top.id; })[0];
+      var card = { id: c.id, day: e.day, book: book ? book.title : "", open: false, used: false };
+      state.cards.push(card); fresh.push(card);
+    });
+    inOrder(state.cards);
+    return fresh;
+  }
+
+  function adoptCards(state) {
+    var seen = {}, now = today();
+    state.cards = (Array.isArray(state.cards) ? state.cards : []).filter(function (c) {
+      if (!c || seen[c.id] || !isKey(String(c.day)) || !CARDS.some(function (x) { return x.id === c.id; })) return false;
+      seen[c.id] = true; return true;
+    }).map(function (c) { return { id: c.id, day: c.day, book: String(c.book || "").slice(0, 140), open: !!c.open, used: !!c.used }; });
+    inOrder(state.cards);
+    var once = {};
+    state.rest = (Array.isArray(state.rest) ? state.rest : []).filter(function (k) {
+      if (typeof k !== "string" || !isKey(k) || k > now || once[k] || state.history.days[k]) return false;
+      once[k] = true; return true;
+    }).sort();
   }
 
   /* Average over the last fortnight, or since the book was first logged
@@ -209,6 +279,6 @@
     today: today, keyOf: keyOf, dateOf: dateOf, shift: shift, span: span, isKey: isKey,
     settle: settle, forget: forget, assign: assign, adopt: adopt,
     day: day, range: range, firstDay: firstDay, undated: undated,
-    streaks: streaks, pace: pace
+    streaks: streaks, useRest: useRest, award: award, adoptCards: adoptCards, CARDS: CARDS, pace: pace
   };
 })();

@@ -222,7 +222,8 @@
       queues: buildQueues(seed),
       granted: { alumni: [], videos: [], colleges: [] },
       log: [],
-      seenVictory: false
+      seenVictory: false,
+      cards: [], rest: [], wish: null
     };
   }
 
@@ -288,6 +289,7 @@
         chapters: chapters,
         review: String(b.review || "").slice(0, 4000),
         rating: whole(b.rating, 0, 5, 0),
+        ribbon: whole(b.ribbon, 0, 6, 0),
         archived: !!b.archived,
         started: b.started || null,
         finished: b.finished || null
@@ -318,6 +320,9 @@
     });
 
     window.OXHISTORY.adopt(s);
+    window.OXHISTORY.adoptCards(s);
+    // the person a reader asked to meet next, if they are still to be met
+    s.wish = s.queues.alumni.indexOf(s.wish) > -1 ? s.wish : null;
     s.v = 2;
     return s;
   }
@@ -380,7 +385,9 @@
         }
       }
       while (have.length < want[kind] && s.queues[kind].length) {
-        var ref = s.queues[kind].shift();
+        var asked = kind === "alumni" && s.wish ? s.queues[kind].indexOf(s.wish) : -1;
+        var ref = s.queues[kind].splice(Math.max(0, asked), 1)[0];
+        if (asked > -1) s.wish = null;
         have.push(ref);
         var entry = {
           kind: kind, ref: ref,
@@ -393,6 +400,7 @@
       }
     });
 
+    window.OXHISTORY.award(s);
     if (s.log.length > 400) s.log = s.log.slice(-400);
     return fresh;
   }
@@ -418,6 +426,7 @@
       chapters: [],
       review: "",
       rating: 0,
+      ribbon: 0,
       archived: false,
       started: new Date().toISOString(),
       finished: null
