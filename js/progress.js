@@ -41,11 +41,11 @@
       tile("Today", num(today.pages), "of " + num(goal.dailyPages) + " pages", today.pages >= goal.dailyPages ? "Goal met" : num(goal.dailyPages - today.pages) + " to go") +
       tile("This week", num(week.pages), week.pages === 1 ? "page" : "pages", "Read on " + plural(week.days, "day")) +
       tile("Streak", num(s.current), s.current === 1 ? "day" : "days", s.current && !s.today ? "Read today to keep it" : "Best " + plural(s.best, "day")) +
-      tile("Finished in " + year, num(thisYear), "of " + plural(goal.booksPerYear, "book"), yearPace(thisYear, goal.booksPerYear, now)) + '</dl>';
+      tile("Finished in " + year, num(thisYear), "of " + plural(goal.booksPerYear, "book"), thisYear >= goal.booksPerYear ? "Goal met" : plural(goal.booksPerYear - thisYear, "book") + " to go") + '</dl>';
 
-    h += undatedPanel();
+    h += undatedPanel() + window.OXCARDS.album();
 
-    h += '<section class="sheet" style="margin-top:16px"><h2>Reading calendar</h2><div class="cal"><div><div class="heat" data-scroll="heat">' + heat(now) + '</div>' +
+    h += '<section class="sheet" style="margin-top:36px"><h2>Reading calendar</h2><div class="cal"><div><div class="heat" data-scroll="heat">' + heat(now) + '</div>' +
       '<div class="heat__key">' + [["Nothing", 0], ["Under half your goal", 1], ["Over half", 2], ["Goal met", 3], ["Double or more", 4]].map(function (k) {
         return '<span><i class="cell" data-l="' + k[1] + '" style="cursor:default"></i>' + k[0] + '</span>';
       }).join("") + '</div></div>' + dayCard(ui.day || now) + '</div></section>';
@@ -61,13 +61,6 @@
         }).join("") + '</tbody></table></div><p class="hint">Pace is your average over the last two weeks, days off included. It appears once a book has three days of history.</p></section>';
     }
     return h + road(t, ev);
-  }
-
-  function yearPace(done, goal, now) {
-    if (done >= goal) return "Goal met";
-    var y = now.slice(0, 4), gone = H.span(y + "-01-01", now) + 1, all = H.span(y + "-01-01", y + "-12-31") + 1;
-    var due = Math.floor(goal * gone / all);
-    return done >= due ? "On track" : plural(due - done, "book") + " behind an even pace";
   }
 
   function level(d) {

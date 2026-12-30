@@ -216,6 +216,7 @@
     var style = 'style="' + spineSize(b) + "--at:" + at.toFixed(1) + '%"';
     if (cls) return '<div class="spine ' + cls + '" ' + style + ' aria-hidden="true">' + inner + '</div>';
     var state = b.archived ? "finished" : Math.round(at) + " percent read";
+    if (b.ribbon) inner += '<i class="ribbon rb--' + b.ribbon + '"></i>';
     return '<button class="spine" data-action="openbook" data-id="' + b.id + '" ' + style +
       ' title="' + esc(b.title) + ", " + state + '" aria-label="' + esc(b.title) + ", " + state + '">' + inner + '</button>';
   }
@@ -297,7 +298,7 @@
 
     if (t.booksDone >= r.booksToWin) h += victoryPanel(t, ev);
 
-    h += '<div class="home__top">' + nowPanel() + todayPanel() + '</div>' + unlockPanel(t, ev);
+    h += '<div class="home__top">' + nowPanel() + todayPanel() + '</div>' + window.OXCARDS.chain() + unlockPanel(t, ev);
 
     h += '<section class="section"><div class="section__head"><div><h2>How the University is doing</h2>' +
       '<p>Each page closes ' + r.pageBoost + '% of the gap to world-class, so the climb starts fast and finishes slowly.' +
@@ -372,22 +373,9 @@
     return '<ul class="week">' + out + '</ul>';
   }
 
-  function streakLine() {
-    var s = H.streaks(S());
-    if (!s.current) return "Log a page today to start a streak.";
-    if (!s.today) return "You are on a " + s.current + "-day streak. Read today to keep it.";
-    return s.current === 1 ? "First day of a new streak." : s.current + " days in a row" + (s.current === s.best && s.best > 2 ? ", your best yet." : ".");
-  }
-
-  // the lantern only comes out in the evening, when a streak really is about to end
-  function streakAtRisk() {
-    var s = H.streaks(S());
-    return s.current > 0 && !s.today && new Date().getHours() >= 17;
-  }
-
   function todayPanel() {
     return '<section class="sheet today"><h2>Today</h2>' + ring(H.day(S(), H.today()).pages, S().goals.dailyPages) + weekDots() +
-      '<div class="today__ox">' + ox(streakAtRisk() ? "lantern" : "armchair") + '<p>' + streakLine() + '</p></div>' +
+      window.OXCARDS.today(H.day(S(), H.today()).pages) +
       '<button class="btn" data-action="goto" data-to="progress">See your progress</button></section>';
   }
 
@@ -437,8 +425,8 @@
      ============================================================ */
   function viewReading() {
     var open = openBooks();
-    var h = '<header class="pagehead"><h1>Reading</h1><p>Say what page you have reached, and mark a chapter when you finish it. ' +
-      'Finishing a chapter also moves your page forward if you are behind.</p></header>';
+    var h = '<header class="pagehead pagehead--pal">' + ox("armchair") + '<div><h1>Reading</h1><p>Say what page you have reached, and mark a chapter when you finish it. ' +
+      'Finishing a chapter also moves your page forward if you are behind.</p></div></header>';
 
     h += '<details class="adder" data-keep="adder"' + (open.length ? "" : " open") + '><summary class="btn btn--primary">Add a book</summary>' +
       '<form class="sheet" data-form="addbook"><div class="formgrid">' +
@@ -478,7 +466,7 @@
       meter(pct(b.pagesRead, b.totalPages), false, Math.round(pct(b.pagesRead, b.totalPages)) + " percent read") + bookStatus(b) +
       (p && p.left ? '<p class="small" style="margin:6px 0 0">At ' + plural(Math.max(1, Math.round(p.perDay)), "page") + ' a day you will finish around ' +
         H.dateOf(p.finish).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + '.</p>' : "") +
-      pageForm(b) + '<div class="row">' + chapterButton(b) + '</div>' +
+      pageForm(b) + '<div class="row">' + chapterButton(b) + '</div>' + window.OXCARDS.ribbons(b) +
       (complete ? '<p class="ready">Every page and chapter is logged. Finish the book to put it in your library and open ' +
         plural(S().rules.collegesPerBook, "college") + '.</p>' : '') +
 
@@ -704,7 +692,7 @@
       '<section class="sheet" data-account-card></section>' +
 
       '<section class="sheet"><h2>Comfort</h2><div class="choices"><div>' +
-      choice("theme", "Light", [["day", "Daylight"], ["night", "Lamplight"], ["auto", "Match device"]]) + '</div><div>' +
+      choice("theme", "Light", [["day", "Daylight"], ["night", "Lamplight"]].concat(window.OXCARDS.owned("owl") ? [["moon", "Moonlight"]] : [], [["auto", "Match device"]])) + '</div><div>' +
       choice("textSize", "Text size", [["standard", "Standard"], ["large", "Large"]]) + '</div><div>' +
       choice("motion", "Movement", [["full", "Normal"], ["calm", "None"]]) + '</div></div><div style="margin-top:14px">' +
       toggle("ceremonies", "Celebrate each unlock", "Shows a portrait or college when you earn one. Turn off for a small note instead.") +
@@ -731,7 +719,7 @@
 
       '<section class="sheet"><h2>About</h2><p>An unofficial fan project by Billy Christopher. It is not affiliated with or endorsed by the University of Oxford. ' +
       'The University&rsquo;s name and logo belong to the University.</p>' +
-      '<p class="quiet">The ox and the growing city were made for this site with ChatGPT.</p>' +
+      '<p class="quiet">The ox, Clasp, Wren, Ding, the cards and the growing city were made for this site with ChatGPT.</p>' +
       '<p class="quiet">There are no adverts and no analytics. If you create an account, your email and register are stored with Google Firebase so your devices can share them, and you can delete both above.</p>' +
       '<p class="quiet">Lectures play from YouTube in its privacy-enhanced player. Map data &copy; OpenStreetMap contributors.</p></section></div>';
   }
@@ -807,6 +795,10 @@
     return fresh.length ? " Something new is open." : "";
   }
 
+  function nextButton() {
+    return '<button class="btn btn--primary" data-action="cernext">' + (ceremonyQueue.length ? "Next" : "Keep reading") + '</button>';
+  }
+
   function nextCeremony() {
     var cer = $("#ceremony"), e = ceremonyQueue.shift();
     if (!e) {
@@ -816,13 +808,15 @@
       return;
     }
     if (cer.hidden) opener = focusKey(document.activeElement);
-    var next = '<button class="btn btn--primary" data-action="cernext">' + (ceremonyQueue.length ? "Next" : "Keep reading") + '</button>';
+    var next = nextButton();
     var x = byId[e.kind] && byId[e.kind][(e.refs || [])[0]], h;
     if (e.kind === "victory") {
       h = '<div class="seal seal--wide">' + ox("cheering") + '<h2>Oxford is the best university in the world</h2>' +
         '<p>' + e.text + ' Thank you for reading.</p><div class="row">' + next + '</div></div>';
     } else if (e.kind === "book") {
       h = '<div class="seal">' + ox("books") + '<h2>You finished ' + esc(e.title) + '</h2><p>' + e.text + '</p><div class="row">' + next + '</div></div>';
+    } else if (e.kind === "card") {
+      h = window.OXCARDS.sealed(e.id);
     } else if (e.kind === "city") {
       h = '<div class="seal seal--wide"><div class="grow">' + cityImg(e.to - 1, "grow__was") + cityImg(e.to, "grow__now") + '</div><h2>' + CITY[e.to].name +
         '</h2><p>Your reading is building something.</p><div class="row">' + next + '</div></div>';
@@ -859,12 +853,22 @@
     var before = JSON.stringify(S());
     fn();
     if (book && OX.getBook(book.id)) H.settle(S(), book, H.today());
+    var pages = H.day(S(), H.today()).pages, held = JSON.parse(before);
+    // reading today after a gap: passes step in before anything is counted
+    var spent = 0;
+    if (H.streaks(S()).today && !H.streaks(held).today) { spent = H.useRest(held); S().rest = held.rest.slice(); }
     var fresh = OX.sync(book ? { bookTitle: book.title } : null);
+    var cards = S().cards.filter(function (c) { return !held.cards.some(function (x) { return x.id === c.id; }); });
     if (JSON.stringify(S()) === before) return;
     OX.save();
     render();
-    announce(fresh);
-    if (message) toast(message + (S().prefs.ceremonies ? "" : unlockedText(fresh)), function () {
+    if (S().prefs.ceremonies) cards.forEach(function (c) { ceremonyQueue.push({ kind: "card", id: c.id }); });
+    if (!announce(fresh) && ceremonyQueue.length && cards.length && $("#ceremony").hidden) nextCeremony();
+    var goal = S().goals.dailyPages, met = pages >= goal && H.day(held, H.today()).pages < goal;
+    if (met) window.OXCARDS.lap();
+    if (spent) message += spent === 1 ? " A Rest Day pass saved your streak." : " Two Rest Day passes saved your streak.";
+    else if (met) message += " Goal met!";
+    if (message) toast(message + (S().prefs.ceremonies ? "" : unlockedText(fresh) + (cards.length ? " A Reader's Card is waiting." : "")), function () {
       OX.state = JSON.parse(before);
       OX.save(); endCeremony(); applyPrefs(); render(); toast("Undone");
     });
@@ -911,7 +915,7 @@
     var el = e.target.closest("[data-action]");
     if (!el || /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;
     var act = el.dataset.action, id = +el.dataset.id, book = id ? OX.getBook(id) : null;
-    if (window.OXPROGRESS.click(act, el) || window.OXACCOUNT.click(act, el)) return;
+    if (window.OXPROGRESS.click(act, el) || window.OXCARDS.click(act, el) || window.OXACCOUNT.click(act, el)) return;
 
     switch (act) {
       case "goto": if (!$("#scrim").hidden) { opener = null; closeModal(); } go(el.dataset.to); break;
@@ -1107,7 +1111,8 @@
   var dark = window.matchMedia("(prefers-color-scheme: dark)");
   function applyPrefs() {
     var p = S().prefs, root = document.documentElement;
-    root.dataset.theme = p.theme === "night" || (p.theme === "auto" && dark.matches) ? "night" : "day";
+    root.dataset.moon = p.theme === "moon" ? "1" : "0";
+    root.dataset.theme = p.theme === "night" || p.theme === "moon" || (p.theme === "auto" && dark.matches) ? "night" : "day";
     root.dataset.motion = p.motion;
     root.dataset.text = p.textSize;
     $('meta[name="theme-color"]').setAttribute("content", root.dataset.theme === "night" ? "#142739" : "#FBFCFA");
@@ -1142,8 +1147,12 @@
   }
 
   window.OXUI = {
-    $: $, $$: $$, esc: esc, num: num, plural: plural, pct: pct, meter: meter, ring: ring, weekDots: weekDots, streakLine: streakLine,
+    $: $, $$: $$, esc: esc, num: num, plural: plural, pct: pct, meter: meter, ring: ring, weekDots: weekDots,
     stars: stars, thumb: thumb, icons: ICON, byId: byId, toast: toast, change: change, render: render, download: download,
+    portrait: portrait, go: go, nextButton: nextButton,
+    stopCeremony: function () { if (!$("#ceremony").hidden) { opener = null; endCeremony(); } },
+    leaveModal: function () { if (!$("#scrim").hidden) { opener = null; closeModal(); } },
+    setTheme: function (t) { S().prefs.theme = t; applyPrefs(); OX.save(); render(); },
     ox: ox, city: CITY, cityAt: cityAt, cityStage: cityStage, cityImg: cityImg, modal: showModal, closeModal: closeModal, clearUndo: clearUndo, openBooks: openBooks, doneChapters: doneChapters, longDate: longDate, field: field
   };
 
