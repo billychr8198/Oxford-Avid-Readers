@@ -67,6 +67,7 @@
       review: pick(b.review, m.review, t.review, notes),
       rating: pick(b.rating, m.rating, t.rating, some),
       ribbon: pick(b.ribbon, m.ribbon, t.ribbon, some),
+      cloth: pick(b.cloth, m.cloth, t.cloth, some),
       archived: archived,
       started: pick(b.started, m.started, t.started, function (x, y) { return !x ? y : !y ? x : x < y ? x : y; }),
       finished: archived ? pick(b.finished, m.finished, t.finished, some) || m.finished || t.finished : null
@@ -164,6 +165,21 @@
       return Object.keys(ids).filter(function (id) { return (held(m, id) && held(t, id)) || !held(b, id); });
     }
     out.rest = join(base ? base.rest : [], mine.rest, theirs.rest);
+    out.off = join(base ? base.off : [], mine.off, theirs.off);
+    out.gifts = join(base ? base.gifts : [], mine.gifts, theirs.gifts).map(Number);
+
+    var rule = pick(base ? [base.law.mode, base.law.since] : undefined, [mine.law.mode, mine.law.since], [theirs.law.mode, theirs.law.since]);
+    out.law = { from: mine.law.from < theirs.law.from ? mine.law.from : theirs.law.from, mode: rule[0], since: rule[1] };
+
+    var weeks = {}, bw = base ? base.promise.weeks : {}, mw = mine.promise.weeks, tw = theirs.promise.weeks;
+    Object.keys(mw).concat(Object.keys(tw)).forEach(function (k) {
+      // a promise can be raised but not lowered, so the larger one stands
+      var e = pick(base ? bw[k] || null : undefined, mw[k] || null, tw[k] || null, function (x, y) {
+        return !x ? y : !y ? x : { days: Math.max(x.days, y.days), made: x.made < y.made ? x.made : y.made };
+      });
+      if (e) weeks[k] = e;
+    });
+    out.promise = { on: pick(base ? base.promise.on : undefined, mine.promise.on, theirs.promise.on, some), weeks: weeks };
     out.cards = join(base ? base.cards : [], mine.cards, theirs.cards).map(function (id) {
       var m = held(mine.cards, id), t = held(theirs.cards, id);
       if (!m || !t) return m || t;

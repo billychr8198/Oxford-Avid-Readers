@@ -77,6 +77,7 @@
     theme: "day",          // day | night | auto (follow the device)
     motion: "full",
     textSize: "standard",  // standard | large
+    metThorne: false,      // has seen how the library's rules work
     ceremonies: true,      // full-screen unlock moments; off = a quiet note
     revealLocked: false,   // show names of alumni you haven't unlocked yet
     confirmDelete: true
@@ -223,7 +224,9 @@
       granted: { alumni: [], videos: [], colleges: [] },
       log: [],
       seenVictory: false,
-      cards: [], rest: [], wish: null
+      cards: [], rest: [], wish: null, off: [], gifts: [],
+      law: { from: window.OXHISTORY.today(), since: window.OXHISTORY.today(), mode: "auto" },
+      promise: { on: false, weeks: {} }
     };
   }
 
@@ -290,6 +293,7 @@
         review: String(b.review || "").slice(0, 4000),
         rating: whole(b.rating, 0, 5, 0),
         ribbon: whole(b.ribbon, 0, 6, 0),
+        cloth: whole(b.cloth, 0, 10, 0),
         archived: !!b.archived,
         started: b.started || null,
         finished: b.finished || null
@@ -321,6 +325,10 @@
 
     window.OXHISTORY.adopt(s);
     window.OXHISTORY.adoptCards(s);
+    // colleges opened as gifts, on top of those that books open
+    s.gifts = (Array.isArray(s.gifts) ? s.gifts : []).filter(function (id, i, all) {
+      return all.indexOf(id) === i && window.COLLEGES.some(function (c) { return c.id === id; });
+    }).sort(function (a, b) { return a - b; });
     // the person a reader asked to meet next, if they are still to be met
     s.wish = s.queues.alumni.indexOf(s.wish) > -1 ? s.wish : null;
     s.v = 2;
@@ -373,12 +381,33 @@
     s = s || state;
     var t = totals(s);
     var want = targetCounts(t, s.rules);
-    var fresh = [];
+    var fresh = [], gifts = s.gifts || [];
+    want.colleges = Math.min(window.COLLEGES.length, want.colleges + gifts.length);
+
+    function note(kind, ref) {
+      var entry = {
+        kind: kind, ref: ref,
+        seq: s.granted[kind].length,
+        at: Date.now(),
+        book: context && context.bookTitle ? context.bookTitle : null
+      };
+      s.log.push(entry);
+      fresh.push(entry);
+    }
+    gifts.forEach(function (id) {
+      if (s.granted.colleges.indexOf(id) > -1) return;
+      s.queues.colleges = s.queues.colleges.filter(function (x) { return x !== id; });
+      s.granted.colleges.push(id);
+      note("colleges", id);
+    });
 
     ["alumni", "videos", "colleges"].forEach(function (kind) {
       var have = s.granted[kind];
       while (have.length > want[kind]) {
-        var back = have.pop();
+        // a gift is never the one taken back
+        var last = have.length - 1;
+        while (kind === "colleges" && last > 0 && gifts.indexOf(have[last]) > -1) last--;
+        var back = have.splice(last, 1)[0];
         s.queues[kind].unshift(back);
         for (var i = s.log.length - 1; i >= 0; i--) {
           if (s.log[i].kind === kind && s.log[i].ref === back) { s.log.splice(i, 1); break; }
@@ -389,14 +418,7 @@
         var ref = s.queues[kind].splice(Math.max(0, asked), 1)[0];
         if (asked > -1) s.wish = null;
         have.push(ref);
-        var entry = {
-          kind: kind, ref: ref,
-          seq: have.length,
-          at: Date.now(),
-          book: context && context.bookTitle ? context.bookTitle : null
-        };
-        s.log.push(entry);
-        fresh.push(entry);
+        note(kind, ref);
       }
     });
 
@@ -427,6 +449,7 @@
       review: "",
       rating: 0,
       ribbon: 0,
+      cloth: 0,
       archived: false,
       started: new Date().toISOString(),
       finished: null

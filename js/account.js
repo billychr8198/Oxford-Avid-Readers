@@ -16,7 +16,7 @@
   var $ = U.$, $$ = U.$$, esc = U.esc;
 
   var KEY = "oxford.readers.account.v1", BACKUP = "oxford.readers.backup.v1";
-  var VERSION = 5;                // same number as ?v= in index.html
+  var VERSION = 6;                // same number as ?v= in index.html
   var LIMIT = 700000;             // must match firestore.rules
   var user = null, status = "off", linked = false, applying = false;
   var pushTimer, retryTimer, running = null, again = false, lastTyped = 0, mode = "in";

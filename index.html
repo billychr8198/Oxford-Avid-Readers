@@ -11,7 +11,7 @@
 <link rel="preload" href="assets/fonts/alegreya-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <!-- Raise ?v= on every release (all of them, and VERSION in js/account.js). It makes
      browsers fetch the new files together instead of mixing them with saved old ones. -->
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 <script>
 /* set the theme before first paint, so a night reader never gets a white flash */
 try {
@@ -19,8 +19,8 @@ try {
   if (saved && saved.look === 2) {
     var th = saved.prefs.theme;
     if (th === "auto") th = matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day";
-    document.documentElement.dataset.theme = th === "night" || th === "moon" ? "night" : "day";
-    document.documentElement.dataset.moon = th === "moon" ? "1" : "0";
+    document.documentElement.dataset.theme = th === "night" || th === "moon" || th === "aurora" ? "night" : "day";
+    document.documentElement.dataset.moon = th === "moon" ? "1" : th === "aurora" ? "2" : "0";
     document.documentElement.dataset.text = saved.prefs.textSize === "large" ? "large" : "standard";
   }
 } catch (e) {}
@@ -73,17 +73,18 @@ try {
   </div>
 </noscript>
 
-<script src="data/alumni.js?v=5"></script>
-<script src="data/colleges.js?v=5"></script>
-<script src="data/videos.js?v=5"></script>
-<script src="js/history.js?v=5"></script>
-<script src="js/core.js?v=5"></script>
-<script src="js/map.js?v=5"></script>
-<script src="js/ui.js?v=5"></script>
-<script src="js/progress.js?v=5"></script>
-<script src="js/cards.js?v=5"></script>
-<script src="js/merge.js?v=5"></script>
-<script src="js/firebase-config.js?v=5"></script>
-<script src="js/account.js?v=5"></script>
+<script src="data/alumni.js?v=6"></script>
+<script src="data/colleges.js?v=6"></script>
+<script src="data/videos.js?v=6"></script>
+<script src="js/history.js?v=6"></script>
+<script src="js/core.js?v=6"></script>
+<script src="js/map.js?v=6"></script>
+<script src="js/ui.js?v=6"></script>
+<script src="js/progress.js?v=6"></script>
+<script src="js/cards.js?v=6"></script>
+<script src="js/library.js?v=6"></script>
+<script src="js/merge.js?v=6"></script>
+<script src="js/firebase-config.js?v=6"></script>
+<script src="js/account.js?v=6"></script>
 </body>
 </html>
