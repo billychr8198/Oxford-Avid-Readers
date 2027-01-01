@@ -248,6 +248,18 @@
     return isFinite(n) ? clamp(n, lo, hi) : fallback;
   }
 
+  // chapter number -> { t: title, s: one sentence, x: notes, at: last changed }
+  function notebook(from) {
+    var out = {};
+    Object.keys(from && typeof from === "object" ? from : {}).forEach(function (k) {
+      var p = from[k];
+      if (!/^\d{1,3}$/.test(k) || +k > 500 || !p || typeof p !== "object") return;
+      var q = { t: String(p.t || "").slice(0, 140), s: String(p.s || "").slice(0, 600), x: String(p.x || "").slice(0, 20000), at: Number(p.at) || 0 };
+      if (q.t || q.s || q.x) out[+k] = q;
+    });
+    return out;
+  }
+
   function adopt(s) {
     if (!s || typeof s !== "object" || !Array.isArray(s.books)) throw new Error("not a register");
     var kinds = { alumni: window.ALUMNI, videos: window.VIDEOS, colleges: window.COLLEGES };
@@ -291,6 +303,7 @@
         pagesRead: whole(b.pagesRead, 0, total, 0),
         chapters: chapters,
         review: String(b.review || "").slice(0, 4000),
+        notes: notebook(b.notes),
         rating: whole(b.rating, 0, 5, 0),
         ribbon: whole(b.ribbon, 0, 6, 0),
         cloth: whole(b.cloth, 0, 10, 0),
@@ -447,6 +460,7 @@
       pagesRead: clamp(fields.pagesRead | 0, 0, Math.max(1, fields.totalPages | 0)),
       chapters: [],
       review: "",
+      notes: {},
       rating: 0,
       ribbon: 0,
       cloth: 0,

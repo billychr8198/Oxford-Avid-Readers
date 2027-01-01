@@ -69,6 +69,7 @@ cleanly releases exactly what it granted. Nothing drifts or double-counts.
   with, today's goal and streak, what unlocks next, and the seven indicators.
 - **Reading**: add books, including ones you are partway through, say what page you are
   on, mark chapters, keep notes, rate, and finish.
+- **Notes**: a notebook for every book, with a page for each chapter. See below.
 - **Progress**: two views.
   - *Tracker*: today, this week, your streak and your yearly goal; a six-month reading
     calendar; the pace and likely finish date of each open book; the road to first place.
@@ -84,6 +85,20 @@ cleanly releases exactly what it granted. Nothing drifts or double-counts.
   export, import and erase.
 
 Every change to a book can be undone from the note that appears at the bottom of the screen.
+
+### Notebooks
+
+- **Write**: each page has a title, one sentence, and free notes with bold, italic,
+  highlight, headings, lists and quotes. `- `, `# ` and `> ` at the start of a line work
+  too. It saves as you type, and *Quiet page* hides everything but the page (Esc to leave).
+- **Rewind**: the whole book again from your own notes, *In short* (one sentence a
+  chapter), *Highlights*, or *Everything*. Print it or download it as Markdown.
+- **Test my memory**: recall each chapter before seeing your notes, then retry the misses.
+- **Search** covers every notebook. Home shows your sentence from the last chapter you
+  finished and takes a quick note for the one you are on.
+
+Notes are stored on the book as light markup, never as HTML. An account holds about
+700,000 characters in all; past that, the register still saves on the device and says so.
 
 ### The ox and the growing city
 
@@ -139,7 +154,7 @@ device and corrects itself when a page count is corrected.
 Signing in is optional, with Google or an email and password. The register always saves on
 the device first and then to the account, so reading offline is fine. When two devices have
 both changed, the changes are joined: the further page wins, every finished chapter is
-kept, and notes from both are kept. A reader who already has books on a device is asked
+kept, and notes from both are kept, even when both wrote on the same page. A reader who already has books on a device is asked
 whether to combine them, use the account, or use the device. Readers can sign out (with or
 without leaving a copy behind) and delete their account.
 
@@ -187,6 +202,7 @@ js/ui.js                views, dialogs, events, undo
 js/progress.js          the Progress tab: tracker, calendar, reports, chart
 js/cards.js             Reader's Cards, and Clasp, Wren and Ding
 js/library.js           Madam Thorne: fines, lights, holidays, the weekly promise
+js/notes.js             notebooks: the editor, Rewind, recall, search
 js/merge.js             joins the registers of two devices without losing reading
 js/account.js           sign-in and sync; loads Firebase only when someone signs in
 js/firebase-config.js   which Firebase project to use (public by design)
