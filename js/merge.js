@@ -30,7 +30,15 @@
     return JSON.stringify(sorted(s));
   }
 
-  function unpack(text) { return OX.adopt(JSON.parse(text)); }
+  /* A tab left open on last month's version saves books without their
+     notebooks, because it has never heard of them. Leaving the gap visible
+     here lets the merge tell "never knew" from "deleted". */
+  function unpack(text) {
+    var raw = JSON.parse(text), s = OX.adopt(JSON.parse(text)), blind = {};
+    (raw.books || []).forEach(function (b) { if (b && !b.notes) blind[b.id] = 1; });
+    s.books.forEach(function (b) { if (blind[b.id]) delete b.notes; });
+    return s;
+  }
 
   function same(a, b) { return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b)); }
 
@@ -49,6 +57,30 @@
     return joined.length <= 4000 ? joined : (t.length >= m.length ? t : m);
   }
 
+  /* Two devices wrote on the same page: keep the account's version and add
+     the lines that only this device has, so neither loses a thought. */
+  function lines(b, m, t) {
+    var old = {}, have = {};
+    (b || "").split("\n").forEach(function (l) { old[l] = 1; });
+    t.split("\n").forEach(function (l) { have[l] = 1; });
+    var extra = m.split("\n").filter(function (l) { return l.trim() && !old[l] && !have[l]; });
+    var out = t + (extra.length ? (t ? "\n" : "") + extra.join("\n") : "");
+    return out.length <= 20000 ? out : (t.length >= m.length ? t : m);
+  }
+  function mergeNotes(b, m, t) {
+    var out = {}, none = { t: "", s: "", x: "", at: 0 }, keys = {};
+    Object.keys(m).concat(Object.keys(t)).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var pb = b[k] || none, pm = m[k] || none, pt = t[k] || none, newer = function (x, y) { return !x ? y : !y ? x : pm.at > pt.at ? x : y; };
+      var p = {
+        t: pick(pb.t, pm.t, pt.t, newer), s: pick(pb.s, pm.s, pt.s, newer),
+        x: pick(pb.x, pm.x, pt.x, function (x, y) { return lines(pb.x, x, y); }), at: Math.max(pm.at, pt.at)
+      };
+      if (p.t || p.s || p.x) out[k] = p;
+    });
+    return out;
+  }
+
   function mergeBook(b, m, t) {
     b = b || {};
     var n = pick(b.totalChapters, m.totalChapters, t.totalChapters, more), chapters = [];
@@ -65,6 +97,7 @@
       pagesRead: pick(b.pagesRead, m.pagesRead, t.pagesRead, more),
       chapters: chapters,
       review: pick(b.review, m.review, t.review, notes),
+      notes: mergeNotes(b.notes || {}, m.notes || b.notes || {}, t.notes || b.notes || {}),
       rating: pick(b.rating, m.rating, t.rating, some),
       ribbon: pick(b.ribbon, m.ribbon, t.ribbon, some),
       cloth: pick(b.cloth, m.cloth, t.cloth, some),

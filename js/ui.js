@@ -77,6 +77,7 @@
     register: icon('<path d="M4 11 12 4l8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5z"/>'),
     reading: icon('<path d="M12 6.5S9.5 4.5 4 4.5v13.5c5.5 0 8 2 8 2s2.5-2 8-2V4.5c-5.5 0-8 2-8 2z"/><path d="M12 6.5V20"/>'),
     progress: icon('<path d="M4 20h16"/><path d="M6.5 16v-4M11.5 16V8M16.5 16V4.5"/>'),
+    notes: icon('<path d="M6 3.5h9.5L19 7v13.5H6z"/><path d="M9 9h5M9 12.5h7M9 16h7"/>'),
     library: icon('<rect x="3.5" y="4" width="4" height="16" rx="1"/><rect x="9.5" y="4" width="4" height="16" rx="1"/><path d="m16 5.5 3.8 14"/>'),
     alumni: icon('<path d="M2 9l10-4.5L22 9l-10 4.5z"/><path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>'),
     colleges: icon('<path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'),
@@ -117,8 +118,9 @@
   var VIEWS = {
     register: { label: "Home" },
     reading:  { label: "Reading",  count: function (t) { return t.booksActive || ""; } },
+    notes:    { label: "Notes" },
     progress: { label: "Progress and reports", short: "Progress" },
-    library:  { label: "Library",  count: function (t) { return t.booksDone || ""; } },
+    library:  { label: "Library",  extra: true, count: function (t) { return t.booksDone || ""; } },
     alumni:   { label: "Alumni",   extra: true, count: function () { return S().granted.alumni.length + "/" + ALUMNI.length; } },
     colleges: { label: "Colleges", extra: true, count: function () { return S().granted.colleges.length + "/" + COLLEGES.length; } },
     lectures: { label: "Lectures", extra: true, count: function () { return S().granted.videos.length + "/" + VIDEOS.length; } },
@@ -147,9 +149,16 @@
     $("#themeQuick").innerHTML = (night ? ICON.sun : ICON.moon) + (night ? "Switch to daylight" : "Switch to lamplight");
   }
 
+  /* "notes/123/4" is chapter 4 of book 123, so the back button and
+     bookmarks work inside a notebook too */
+  function read(path) {
+    var parts = String(path).split("/");
+    route = VIEWS[parts[0]] ? parts[0] : "register";
+    window.OXNOTES.path(route === "notes" ? parts.slice(1) : []);
+    return VIEWS[parts[0]] ? path : "register";
+  }
   function go(name) {
-    if (!VIEWS[name]) name = "register";
-    route = name;
+    name = read(name);
     if (location.hash.slice(1) !== name) history.pushState(null, "", "#" + name);
     render(true);
     window.scrollTo(0, 0);
@@ -178,8 +187,9 @@
       $$("[data-scroll]", host).forEach(function (s) { scroll[s.dataset.scroll] = [s.scrollLeft, s.scrollTop]; });
     }
 
+    var held = fresh ? null : window.OXNOTES.hold();
     host.innerHTML = {
-      register: viewHome, reading: viewReading, library: viewLibrary, alumni: viewAlumni,
+      notes: window.OXNOTES.view, register: viewHome, reading: viewReading, library: viewLibrary, alumni: viewAlumni,
       colleges: viewColleges, lectures: viewLectures, settings: viewSettings,
       progress: window.OXPROGRESS.view
     }[route](t, ev);
@@ -189,13 +199,14 @@
     refreshNav(t, ev);
     if (route === "colleges") mountMap();
     if (route === "progress") window.OXPROGRESS.mount();
+    if (route === "notes") window.OXNOTES.mount(held);
     $$("[data-scroll]", host).forEach(function (s) {
       var at = scroll[s.dataset.scroll];
       if (at) { s.scrollLeft = at[0]; s.scrollTop = at[1]; } else if (s.dataset.scroll === "heat") s.scrollLeft = s.scrollWidth;
     });
     if (key) { var el = $(key, host); if (el) el.focus({ preventScroll: true }); }
     window.OXACCOUNT.paint();
-    document.title = VIEWS[route].label + " | The Reader's Register";
+    document.title = (route === "notes" ? window.OXNOTES.title() : VIEWS[route].label) + " | The Reader's Register";
   }
 
   /* ============================================================
@@ -349,12 +360,10 @@
     return '<section class="sheet now">' + spine(b, "now__spine") + '<div class="now__body"><h2>' + esc(b.title) + '</h2>' +
       (b.author ? '<p class="byline">' + esc(b.author) + '</p>' : '') +
       meter(pct(b.pagesRead, b.totalPages), false, Math.round(pct(b.pagesRead, b.totalPages)) + " percent read") + bookStatus(b) + pageForm(b) +
-      '<label class="sr" for="jot">Notes on ' + esc(b.title) + '</label><textarea class="textarea now__jot" id="jot" data-action="review" data-id="' + b.id +
-      '" maxlength="4000" placeholder="Jot a thought or a line worth keeping">' + esc(b.review) + '</textarea>' +
-      '<div class="row">' + chapterButton(b) +
+      '<div class="row now__do">' + chapterButton(b) +
       '<button class="btn btn--plain" data-action="openbook" data-id="' + b.id + '">Open book</button>' +
       (open.length > 1 ? '<button class="btn btn--plain" data-action="goto" data-to="reading">All ' + open.length + ' open books</button>' : "") +
-      '</div></div></section>';
+      '</div>' + window.OXNOTES.quick(b) + '</div></section>';
   }
 
   function ring(value, goal) {
@@ -455,7 +464,7 @@
     var complete = done === b.totalChapters && b.pagesRead >= b.totalPages;
     var p = H.pace(S(), b);
     var chips = b.chapters.map(function (on, i) {
-      return '<button class="chip" aria-pressed="' + on + '" data-action="chapter" data-id="' + id + '" data-i="' + i +
+      return '<button class="chip' + (window.OXNOTES.has(b, i + 1) ? " chip--noted" : "") + '" aria-pressed="' + on + '" data-action="chapter" data-id="' + id + '" data-i="' + i +
         '" aria-label="Chapter ' + (i + 1) + '">' + (i + 1) + '</button>';
     }).join("");
     function edit(f, label, type, cls, extra) {
@@ -468,7 +477,7 @@
       meter(pct(b.pagesRead, b.totalPages), false, Math.round(pct(b.pagesRead, b.totalPages)) + " percent read") + bookStatus(b) +
       (p && p.left ? '<p class="small" style="margin:6px 0 0">At ' + plural(Math.max(1, Math.round(p.perDay)), "page") + ' a day you will finish around ' +
         H.dateOf(p.finish).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + '.</p>' : "") +
-      pageForm(b) + '<div class="row">' + chapterButton(b) + '</div>' + window.OXCARDS.ribbons(b) +
+      pageForm(b) + '<div class="row">' + chapterButton(b) + window.OXNOTES.buttons(b) + '</div>' + window.OXCARDS.ribbons(b) +
       (complete ? '<p class="ready">Every page and chapter is logged. Finish the book to put it in your library and open ' +
         plural(S().rules.collegesPerBook, "college") + '.</p>' : '') +
 
@@ -476,8 +485,8 @@
       '<div class="row" style="margin-top:12px"><button class="btn btn--sm" data-action="allchapters" data-id="' + id + '">Mark all finished</button>' +
       '<button class="btn btn--sm" data-action="nochapters" data-id="' + id + '">Clear all</button></div></details>' +
 
-      '<details data-keep="rv' + id + '"' + (b.review || b.rating ? " open" : "") + '><summary>Notes and rating</summary>' +
-      '<label class="sr" for="rv' + id + '">Notes on ' + esc(b.title) + '</label>' +
+      '<details data-keep="rv' + id + '"' + (b.review || b.rating ? " open" : "") + '><summary>Thoughts and rating</summary>' +
+      '<label class="sr" for="rv' + id + '">Thoughts on ' + esc(b.title) + '</label>' +
       '<textarea class="textarea" id="rv' + id + '" data-action="review" data-id="' + id + '" maxlength="4000" placeholder="A line you want to keep, or what you made of it. Saved as you type.">' + esc(b.review) + '</textarea>' +
       '<div class="row" style="margin-top:8px"><span>Your rating</span>' + starPicker(b) + '</div></details>' +
 
@@ -527,7 +536,7 @@
         '<p class="tome__meta">' + plural(b.pagesRead, "page") + ', ' + plural(doneChapters(b), "chapter") +
         (b.finished ? '. Finished ' + longDate(b.finished) + '.' : '.') + '</p>' +
         (b.review ? '<blockquote>' + esc(b.review) + '</blockquote>' : '') +
-        '<div class="row"><button class="btn btn--sm" data-action="unarchive" data-id="' + b.id + '">' + (b.review ? "Reopen" : "Reopen to add notes") + '</button>' +
+        '<div class="row">' + window.OXNOTES.buttons(b).replace(/class="btn"/g, 'class="btn btn--sm"') + '<button class="btn btn--sm" data-action="unarchive" data-id="' + b.id + '">Reopen</button>' +
         '<button class="btn btn--sm btn--danger" data-action="delbook" data-id="' + b.id + '">Remove</button></div></article>';
     }).join("") + '</div>';
   }
@@ -927,7 +936,7 @@
     var el = e.target.closest("[data-action]");
     if (!el || /^(INPUT|TEXTAREA)$/.test(el.tagName)) return;
     var act = el.dataset.action, id = +el.dataset.id, book = id ? OX.getBook(id) : null;
-    if (window.OXPROGRESS.click(act, el) || window.OXCARDS.click(act, el) || window.OXLIBRARY.click(act, el) || window.OXACCOUNT.click(act, el)) return;
+    if (window.OXPROGRESS.click(act, el) || window.OXCARDS.click(act, el) || window.OXLIBRARY.click(act, el) || window.OXNOTES.click(act, el) || window.OXACCOUNT.click(act, el)) return;
 
     switch (act) {
       case "goto": if (!$("#scrim").hidden) { opener = null; closeModal(); } go(el.dataset.to); break;
@@ -976,7 +985,7 @@
       case "delbook":
         if (book) {
           var remove = function () { change("Removed " + book.title + ".", null, function () { OX.removeBook(id); }); };
-          if (S().prefs.confirmDelete) ask("Remove " + book.title + "?", "Its pages, notes and reading history go with it, along with whatever its chapters unlocked.", "Remove it", remove);
+          if (S().prefs.confirmDelete) ask("Remove " + book.title + "?", "Its pages, notebook and reading history go with it, along with whatever its chapters unlocked.", "Remove it", remove);
           else remove();
         }
         break;
@@ -1025,7 +1034,7 @@
     var book = el.dataset.id ? OX.getBook(+el.dataset.id) : null;
     if (el.id === "importFile") { if (el.files[0]) importData(el.files[0]); return; }
 
-    if (window.OXLIBRARY.toggled(el)) return;
+    if (window.OXLIBRARY.toggled(el) || window.OXNOTES.change(el)) return;
     if (act === "setpages" && book) {
       if (el.value.trim() === "") { el.value = book.pagesRead; return; }
       setPages(book, +el.value);
@@ -1062,6 +1071,7 @@
 
   function onInput(e) {
     var el = e.target;
+    if (window.OXNOTES.input(el)) return;
     if (el.dataset.action === "review") {
       var book = OX.getBook(+el.dataset.id);
       if (book) { book.review = el.value.slice(0, 4000); OX.save(); }
@@ -1095,7 +1105,7 @@
       change("Added " + fields.title + ".", null, function () { book = OX.addBook(fields); });
       var card = $("#book" + book.id);
       if (card) card.scrollIntoView({ block: "start" });
-    } else if (!window.OXLIBRARY.submit(form) && !window.OXACCOUNT.submit(form)) window.OXPROGRESS.submit(form);
+    } else if (!window.OXNOTES.submit(form, e.target) && !window.OXLIBRARY.submit(form) && !window.OXACCOUNT.submit(form)) window.OXPROGRESS.submit(form);
   }
 
   /* ---------------------------------------------------------- files */
@@ -1153,8 +1163,7 @@
     // another tab of the register saved: pick its state up instead of overwriting it
     window.addEventListener("storage", function (e) { if (e.newValue && e.key === OX.KEY) { OX.load(); applyPrefs(); render(); } });
 
-    var name = location.hash.slice(1);
-    route = VIEWS[name] ? name : "register";
+    read(location.hash.slice(1));
     render(true);
     window.OXACCOUNT.boot();
   }
@@ -1162,7 +1171,7 @@
   window.OXUI = {
     $: $, $$: $$, esc: esc, num: num, plural: plural, pct: pct, meter: meter, ring: ring, weekDots: weekDots,
     stars: stars, thumb: thumb, icons: ICON, byId: byId, toast: toast, change: change, render: render, download: download,
-    portrait: portrait, go: go, cloth: CLOTH, nextButton: nextButton,
+    portrait: portrait, spine: spine, go: go, cloth: CLOTH, nextButton: nextButton,
     stopCeremony: function () { if (!$("#ceremony").hidden) { opener = null; endCeremony(); } },
     leaveModal: function () { if (!$("#scrim").hidden) { opener = null; closeModal(); } },
     setTheme: function (t) { S().prefs.theme = t; applyPrefs(); OX.save(); render(); },

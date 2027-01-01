@@ -16,7 +16,7 @@
   var $ = U.$, $$ = U.$$, esc = U.esc;
 
   var KEY = "oxford.readers.account.v1", BACKUP = "oxford.readers.backup.v1";
-  var VERSION = 6;                // same number as ?v= in index.html
+  var VERSION = 7;                // same number as ?v= in index.html
   var LIMIT = 700000;             // must match firestore.rules
   var user = null, status = "off", linked = false, applying = false;
   var pushTimer, retryTimer, running = null, again = false, lastTyped = 0, mode = "in";
@@ -132,7 +132,8 @@
   // never swap the register out from under an open dialog or a half-typed field
   function busy() {
     if (!$("#scrim").hidden || !$("#ceremony").hidden) return true;
-    return /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName) && Date.now() - lastTyped < 4000;
+    var at = document.activeElement || {};
+    return (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName)) && Date.now() - lastTyped < 4000;
   }
   function calm() {
     return new Promise(function (go) { (function look() { if (busy()) setTimeout(look, 400); else go(); })(); });
@@ -159,7 +160,8 @@
       if (!remote) now = mine;
       else if (remote.rev === meta.rev) now = mine;
       else now = M.pack(M.merge(meta.base ? M.unpack(meta.base) : null, JSON.parse(JSON.stringify(before)), M.unpack(remote.data)));
-      if (now.length > LIMIT) throw { code: "too-large" };
+      // Firestore counts bytes, and Chinese or accented notes take more than one each
+      if (now.length > LIMIT || new Blob([now]).size > 1000000) throw { code: "too-large" };
       return remote && now === remote.data ? null : now;
     }).then(function (r) {
       if (r.data === mine) { settle(uid, r); return; }
